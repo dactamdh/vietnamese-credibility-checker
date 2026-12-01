@@ -1,0 +1,75 @@
+"""Điều phối 1 lượt phân tích: chuẩn bị ngữ cảnh -> 4 lớp -> gộp điểm -> đóng gói response + timing."""
+import logging
+import time
+import uuid
+from dataclasses import replace
+from datetime import datetime
+
+from . import config, mocks, scoring
+from .config import ScoringConfig
+from .context import AnalysisContext
+from .modules import crosssource, factcheck, language, source
+from .schemas import (AnalyzeRequest, AnalyzeResponse, CrossSourceResult, ExtractedMetadata, FactcheckResult, InputType,
+                      LanguageResult, Layers, LayerStatus, SourceResult, TimingMs)
+from .utils.text_norm import count_words
+
+log = logging.getLogger("pipeline")
+
+
+def _request_id() -> str:
+    return f"req_{datetime.now():%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}"
+
+
+def _safe(fn, result_cls, *args):
+    """Một lớp lỗi không được làm hỏng cả request: trả status='error' và lớp đó bị loại khỏi gộp điểm."""
+    try:
+        return fn(*args)
+    except NotImplementedError as e:
+        return result_cls(status=LayerStatus.error, reasons=[f"Chưa cài đặt: {e}"])
+    except Exception as e:  # noqa: BLE001
+        log.exception("Lớp %s lỗi", result_cls.__name__)
+        return result_cls(status=LayerStatus.error, reasons=[f"Lỗi khi phân tích: {type(e).__name__}"])
+
+
+def run(req: AnalyzeRequest, mock_scenario: str | None = None, cfg: ScoringConfig | None = None) -> AnalyzeResponse:
+    t0 = time.perf_counter()
+    cfg = cfg or ScoringConfig()
+    is_url = req.input_type == InputType.url
+    fetch_ms = 0
+
+    if config.MOCK_MODE:
+        layers, meta = mocks.build(mock_scenario or "auto", req.input_type)
+        if cfg.tau_l3 is None:
+            cfg = replace(cfg, tau_l3=config.MOCK_TAU_L3)
+    else:
+        ctx = AnalysisContext(input_type=req.input_type, url=req.url, text=req.text or "")
+        src_err = None
+        if is_url:
+            tf = time.perf_counter()
+            try:
+                source.fetch(ctx)
+            except Exception as e:  # noqa: BLE001
+                src_err = e
+            fetch_ms = int((time.perf_counter() - tf) * 1000)
+        if not is_url:
+            src = SourceResult(status=LayerStatus.not_applicable, reasons=["Đầu vào là văn bản, không có nguồn đăng tải"])
+        elif src_err is not None:
+            src = SourceResult(status=LayerStatus.error, reasons=[f"Không tải được trang: {src_err}"])
+        else:
+            src = _safe(source.analyze, SourceResult, ctx)
+        layers = Layers(
+            source=src,
+            language=_safe(language.analyze, LanguageResult, ctx),
+            factcheck=_safe(factcheck.analyze, FactcheckResult, ctx, cfg.tau_l3),
+            crosssource=_safe(crosssource.analyze, CrossSourceResult, ctx),
+        )
+        meta = ExtractedMetadata(title=ctx.title, domain=ctx.domain, publish_date=ctx.publish_date,
+                                 word_count=count_words(ctx.text) if ctx.text else None) if is_url else None
+
+    overall = scoring.combine(layers, cfg)
+    total_ms = int((time.perf_counter() - t0) * 1000)
+    return AnalyzeResponse(
+        request_id=_request_id(), input_type=req.input_type, mock_mode=config.MOCK_MODE, extracted_metadata=meta,
+        overall=overall, layers=layers,
+        timing_ms=TimingMs(fetch_ms=fetch_ms, analysis_ms=max(total_ms - fetch_ms, 0), total_ms=total_ms),
+    )

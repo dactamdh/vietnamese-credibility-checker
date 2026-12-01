@@ -1,0 +1,9 @@
+.venv/
+reintel_train.csv
+rss_archive.sqlite
+factcheck_cache/
+*.sqlite
+results.csv
+claims.txt
+*reintel*
+.env

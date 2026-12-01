@@ -1,0 +1,10 @@
+requests
+feedparser
+psutil
+pandas
+scikit-learn
+openpyxl
+sentence-transformers
+transformers
+torch
+tldextract
