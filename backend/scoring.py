@@ -46,13 +46,7 @@ def combine(layers: Layers, cfg: ScoringConfig | None = None) -> Overall:
     applied = {k: (round(cfg.weights[k] / wsum, 3) if k in avail and wsum > 0 else 0.0) for k in LAYER_KEYS}
 
     if not avail or set(avail) == {"language"}:
-        if layers.crosssource.provenance_matched:
-            msg = ("Đoạn văn bản trùng khớp rất cao với 01 bài báo gốc (xác định nguồn gốc), nhưng hệ thống chưa tìm thấy "
-                   "nguồn báo chí độc lập thứ 2 hoặc dữ liệu kiểm chứng để đối chiếu chéo. Hãy mở bài gốc bên dưới để "
-                   "kiểm tra nội dung có bị chỉnh sửa câu chữ, con số hay không.")
-        else:
-            msg = ("Chỉ phân tích được văn phong; không có nguồn đăng tải, chưa tìm thấy nhận định kiểm chứng hay bài báo "
-                   "độc lập nào để đối chiếu. Phần phân tích ngôn ngữ bên dưới chỉ để tham khảo.")
+        msg = _insufficient_message(layers, avail)
         return Overall(
             score=None, score_raw=None, trust_level=TrustLevel.INSUFFICIENT_EVIDENCE,
             trust_label_vi=LABEL_VI[TrustLevel.INSUFFICIENT_EVIDENCE], applied_weights=applied,
@@ -91,6 +85,33 @@ def combine(layers: Layers, cfg: ScoringConfig | None = None) -> Overall:
         override_triggered=override, contradiction_banner=contradiction, applied_weights=applied, caps_applied=caps,
         summary_explanation=_explain(layers, level, override, unverified, contradiction),
     )
+
+
+LAYER_VI = {"source": "Lớp 1 (Nguồn)", "language": "Lớp 2 (Ngôn ngữ)", "factcheck": "Lớp 3 (Kiểm chứng)",
+            "crosssource": "Lớp 4 (Đối chiếu chéo)"}
+
+
+def _insufficient_message(layers: Layers, avail: list[str]) -> str:
+    """Câu giải thích cho CHƯA ĐỦ BẰNG CHỨNG, dựa đúng vào trạng thái từng lớp (không nói 'phân tích được văn phong'
+    khi chính Lớp 2 cũng lỗi; không nói 'không có nguồn đăng tải' khi đầu vào là URL nhưng Lớp 1 lỗi)."""
+    status = {k: getattr(layers, k).status for k in LAYER_KEYS}
+    if not avail:
+        broken = [LAYER_VI[k] for k in LAYER_KEYS if status[k] == LayerStatus.error]
+        if broken:
+            return ("Chưa phân tích được lớp nào cho đầu vào này: " + ", ".join(broken) + " đang lỗi hoặc chưa được "
+                    "cài đặt. Hệ thống không đưa ra đánh giá độ tin cậy trong trường hợp này.")
+        return "Chưa có tín hiệu nào đủ để đánh giá độ tin cậy của đầu vào này."
+    if layers.crosssource.provenance_matched:
+        return ("Đoạn văn bản trùng khớp rất cao với 01 bài báo gốc (xác định nguồn gốc), nhưng hệ thống chưa tìm thấy "
+                "nguồn báo chí độc lập thứ 2 hoặc dữ liệu kiểm chứng để đối chiếu chéo. Hãy mở bài gốc bên dưới để "
+                "kiểm tra nội dung có bị chỉnh sửa câu chữ, con số hay không.")
+    src = ("đầu vào là văn bản nên không có nguồn đăng tải để đánh giá" if status["source"] == LayerStatus.not_applicable
+           else "chưa đánh giá được nguồn đăng tải")
+    if LayerStatus.error in (status["factcheck"], status["crosssource"]):
+        content = "chưa đối chiếu được nội dung vì lớp kiểm chứng hoặc đối chiếu chéo đang lỗi hay chưa được cài đặt"
+    else:
+        content = "chưa tìm thấy nhận định kiểm chứng hay bài báo độc lập nào để đối chiếu"
+    return f"Chỉ phân tích được văn phong; {src}; {content}. Phần phân tích ngôn ngữ bên dưới chỉ để tham khảo."
 
 
 def _explain(layers: Layers, level: TrustLevel, override: bool, unverified: bool, contradiction: bool) -> str:

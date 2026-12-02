@@ -4,6 +4,7 @@ import time
 import uuid
 from dataclasses import replace
 from datetime import datetime
+from urllib.parse import urlparse
 
 from . import config, mocks, scoring
 from .config import ScoringConfig
@@ -53,6 +54,8 @@ def run(req: AnalyzeRequest, mock_scenario: str | None = None, cfg: ScoringConfi
             fetch_ms = int((time.perf_counter() - tf) * 1000)
         if not is_url:
             src = SourceResult(status=LayerStatus.not_applicable, reasons=["Đầu vào là văn bản, không có nguồn đăng tải"])
+        elif isinstance(src_err, NotImplementedError):
+            src = SourceResult(status=LayerStatus.error, reasons=[f"Chưa cài đặt: {src_err}"])
         elif src_err is not None:
             src = SourceResult(status=LayerStatus.error, reasons=[f"Không tải được trang: {src_err}"])
         else:
@@ -63,8 +66,13 @@ def run(req: AnalyzeRequest, mock_scenario: str | None = None, cfg: ScoringConfi
             factcheck=_safe(factcheck.analyze, FactcheckResult, ctx, cfg.tau_l3),
             crosssource=_safe(crosssource.analyze, CrossSourceResult, ctx),
         )
+        if is_url and not ctx.domain:   # dự phòng khi Lớp 1 chưa chạy/lỗi; Lớp 1 thật sẽ ghi đè bằng tldextract
+            host = (urlparse(req.url).hostname or "").lower()
+            ctx.domain = host[4:] if host.startswith("www.") else host or None
         meta = ExtractedMetadata(title=ctx.title, domain=ctx.domain, publish_date=ctx.publish_date,
                                  word_count=count_words(ctx.text) if ctx.text else None) if is_url else None
+        if meta is not None and not any(meta.model_dump().values()):
+            meta = None
 
     overall = scoring.combine(layers, cfg)
     total_ms = int((time.perf_counter() - t0) * 1000)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const MIN_WORDS = 15;
 const LEVEL_STYLE = {
@@ -26,11 +26,37 @@ const STANCE_STYLE = {
   provenance_match: "bg-sky-100 text-sky-800",
 };
 
+const STANCE_VI = {
+  SUPPORT: "Xác nhận",
+  REFUTE: "Bác bỏ",
+  NEUTRAL: "Trung lập",
+  provenance_match: "Bài gốc",
+};
+const LAYER_SHORT = { source: "Nguồn", language: "Ngôn ngữ", factcheck: "Kiểm chứng", crosssource: "Đối chiếu chéo" };
+const CAPS_VI = {
+  override_L3: "Khóa ở mức THẤP do khớp nhận định đã kiểm chứng là SAI (Lớp 3)",
+  unverified_cap: "Không vượt quá mức TRUNG BÌNH vì chưa đối chiếu được nội dung",
+  "v4.1_refute_block_high": "Không được mức CAO vì có nguồn báo chí bác bỏ",
+  "v4.1_refute_multi_source_cap": "Khóa ở mức THẤP vì có từ 2 nguồn báo chí độc lập bác bỏ",
+};
+
+// Số thập phân kiểu Việt Nam: 0,63 thay vì 0.63
+const fmt = (x, digits = 2) =>
+  x == null ? "—" : x.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
 const countWords = (s) => (s.trim() ? s.trim().split(/\s+/).length : 0);
 
 function errorMessage(body, status) {
   if (body && Array.isArray(body.detail)) {
-    return body.detail.map((d) => String(d.msg || "").replace(/^Value error, /, "")).join("; ");
+    // Lỗi do backend tự viết có tiền tố "Value error, " (đã là tiếng Việt); lỗi mặc định của Pydantic là tiếng Anh
+    // nên thay bằng câu tiếng Việt chung.
+    return body.detail
+      .map((d) =>
+        String(d.msg || "").startsWith("Value error, ")
+          ? d.msg.replace(/^Value error, /, "")
+          : `Dữ liệu gửi lên không hợp lệ (trường ${(d.loc || []).slice(-1)[0] ?? "?"})`
+      )
+      .join("; ");
   }
   if (body && body.detail) return String(body.detail);
   return `Lỗi máy chủ (HTTP ${status})`;
@@ -45,19 +71,36 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
+  const [backendDown, setBackendDown] = useState(false);
+  const inflight = useRef(null);
 
   useEffect(() => {
     fetch("/api/v1/health")
       .then((r) => r.json())
       .then(setHealth)
-      .catch(() => setError("Không kết nối được backend. Hãy chạy: uvicorn backend.main:app --reload"));
+      .catch(() => setBackendDown(true));
   }, []);
 
   const words = countWords(text);
   const canSubmit = !loading && (inputType === "url" ? url.trim().length > 0 : words >= MIN_WORDS);
 
+  // Đổi giữa "Dán URL" và "Dán văn bản": xóa kết quả/lỗi cũ và hủy yêu cầu đang chạy (nếu có),
+  // để kết quả của URL không hiện dưới ô văn bản và ngược lại. Nội dung đã nhập ở mỗi ô vẫn được giữ.
+  function switchTab(k) {
+    if (k === inputType) return;
+    inflight.current?.abort();
+    inflight.current = null;
+    setLoading(false);
+    setResult(null);
+    setError("");
+    setInputType(k);
+  }
+
   async function submit(e) {
     e.preventDefault();
+    inflight.current?.abort();
+    const ctrl = new AbortController();
+    inflight.current = ctrl;
     setLoading(true);
     setError("");
     setResult(null);
@@ -68,14 +111,19 @@ export default function App() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        signal: ctrl.signal,
       });
       const j = await r.json().catch(() => null);
       if (!r.ok) setError(errorMessage(j, r.status));
       else setResult(j);
-    } catch {
+    } catch (err) {
+      if (err.name === "AbortError") return;
       setError("Không gửi được yêu cầu tới backend.");
     } finally {
-      setLoading(false);
+      if (inflight.current === ctrl) {
+        inflight.current = null;
+        setLoading(false);
+      }
     }
   }
 
@@ -87,6 +135,13 @@ export default function App() {
           Hệ thống đưa ra điểm tin cậy kèm bằng chứng, không phán quyết thật/giả.
         </p>
       </header>
+
+      {backendDown && (
+        <div className="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
+          Không kết nối được máy chủ phân tích. Hãy chạy lệnh <code>python -m uvicorn backend.main:app --reload</code> ở
+          thư mục gốc dự án rồi tải lại trang.
+        </div>
+      )}
 
       {health?.mock_mode && (
         <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -105,7 +160,7 @@ export default function App() {
               type="button"
               role="tab"
               aria-selected={inputType === k}
-              onClick={() => setInputType(k)}
+              onClick={() => switchTab(k)}
               className={`rounded-md px-3 py-1.5 text-sm font-medium ${
                 inputType === k ? "bg-stone-900 text-white" : "bg-stone-100 text-stone-700 hover:bg-stone-200"
               }`}
@@ -141,16 +196,15 @@ export default function App() {
         <div className="mt-3 flex flex-wrap items-center gap-3">
           {health?.mock_mode && (
             <label className="flex items-center gap-2 text-sm text-stone-700">
-              Kịch bản mock
+              Kịch bản giả lập
               <select
                 value={scenario}
                 onChange={(e) => setScenario(e.target.value)}
                 className="rounded-md border border-stone-300 bg-white px-2 py-1 text-sm"
-                title={health.mock_scenarios?.[scenario]}
               >
-                {Object.keys(health.mock_scenarios || {}).map((k) => (
+                {Object.entries(health.mock_scenarios || {}).map(([k, v]) => (
                   <option key={k} value={k}>
-                    {k}
+                    {v.nhan}
                   </option>
                 ))}
               </select>
@@ -164,7 +218,7 @@ export default function App() {
             {loading ? "Đang phân tích…" : "Kiểm tra"}
           </button>
         </div>
-        {health?.mock_mode && <p className="mt-2 text-xs text-stone-500">{health.mock_scenarios?.[scenario]}</p>}
+        {health?.mock_mode && <p className="mt-2 text-xs text-stone-500">{health.mock_scenarios?.[scenario]?.mo_ta}</p>}
       </form>
 
       {error && (
@@ -177,6 +231,8 @@ export default function App() {
 
 function Result({ r }) {
   const o = r.overall;
+  const m = r.extracted_metadata || {};
+  const meta = [m.title, m.domain, m.publish_date].filter(Boolean);
   return (
     <section className="mt-6 space-y-4">
       {o.contradiction_banner && (
@@ -191,7 +247,7 @@ function Result({ r }) {
           <span className={`rounded-full px-3 py-1 text-sm font-semibold ${LEVEL_STYLE[o.trust_level]}`}>
             {o.trust_label_vi}
           </span>
-          {o.score !== null && <span className="text-3xl font-semibold tabular-nums">{o.score.toFixed(2)}</span>}
+          {o.score !== null && <span className="text-3xl font-semibold tabular-nums">{fmt(o.score)}</span>}
           {o.content_unverified && (
             <span className="rounded-full border border-amber-400 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
               {o.unverified_badge_vi}
@@ -204,21 +260,21 @@ function Result({ r }) {
           )}
         </div>
         <p className="mt-3 text-sm leading-relaxed text-stone-700">{o.summary_explanation}</p>
-        {r.extracted_metadata && (
-          <p className="mt-3 text-xs text-stone-500">
-            {r.extracted_metadata.title} · {r.extracted_metadata.domain} · {r.extracted_metadata.publish_date}
-          </p>
-        )}
+        {meta.length > 0 && <p className="mt-3 text-xs text-stone-500">{meta.join(" · ")}</p>}
         <details className="mt-3 text-xs text-stone-500">
           <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
           <div className="mt-2 space-y-1 tabular-nums">
             <div>
               Trọng số áp dụng:{" "}
               {Object.entries(o.applied_weights)
-                .map(([k, v]) => `${k} ${v}`)
+                .map(([k, v]) => `${LAYER_SHORT[k]} ${fmt(v, 3)}`)
                 .join(" · ")}
             </div>
-            <div>Điểm thô: {o.score_raw ?? "—"} · Khóa trần: {o.caps_applied.join(", ") || "không"}</div>
+            <div>Điểm trước khi khóa trần: {fmt(o.score_raw, 3)}</div>
+            <div>
+              Luật khóa trần đã áp dụng:{" "}
+              {o.caps_applied.length ? o.caps_applied.map((c) => CAPS_VI[c] || c).join("; ") : "không"}
+            </div>
             <div>
               Thời gian: tải {r.timing_ms.fetch_ms} ms · phân tích {r.timing_ms.analysis_ms} ms · tổng {r.timing_ms.total_ms} ms
             </div>
@@ -245,8 +301,8 @@ function LayerCard({ name, layer, weight }) {
         <span className="text-xs text-stone-500">{STATUS_VI[layer.status]}</span>
       </div>
       <div className="mt-1 flex items-baseline gap-2">
-        <span className="text-xl font-semibold tabular-nums">{active ? layer.score.toFixed(2) : "—"}</span>
-        {active && <span className="text-xs text-stone-500">trọng số {weight}</span>}
+        <span className="text-xl font-semibold tabular-nums">{active ? fmt(layer.score) : "—"}</span>
+        {active && <span className="text-xs text-stone-500">trọng số {fmt(weight, 3)}</span>}
       </div>
       {layer.provenance_matched && (
         <p className="mt-1 text-xs text-sky-800">
@@ -270,7 +326,9 @@ function LayerCard({ name, layer, weight }) {
           {layer.evidences.map((e, i) => (
             <li key={i} className="text-xs">
               {e.stance && (
-                <span className={`mr-1 rounded px-1.5 py-0.5 font-medium ${STANCE_STYLE[e.stance]}`}>{e.stance}</span>
+                <span className={`mr-1 rounded px-1.5 py-0.5 font-medium ${STANCE_STYLE[e.stance]}`}>
+                  {STANCE_VI[e.stance] || e.stance}
+                </span>
               )}
               {e.verdict && <span className="mr-1 rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-800">{e.verdict}</span>}
               {e.url ? (
@@ -282,7 +340,7 @@ function LayerCard({ name, layer, weight }) {
               )}
               <span className="text-stone-500">
                 {e.source_name ? ` · ${e.source_name}` : ""}
-                {e.similarity != null ? ` · tương đồng ${e.similarity.toFixed(2)}` : ""}
+                {e.similarity != null ? ` · tương đồng ${fmt(e.similarity)}` : ""}
                 {e.claim_id ? ` · ${e.claim_id}` : ""}
               </span>
             </li>

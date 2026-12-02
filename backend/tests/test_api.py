@@ -76,3 +76,18 @@ def test_provenance_explanation_not_contradictory(client):
     assert j["layers"]["crosssource"]["independent_sources_count"] == 1
     assert "trùng khớp rất cao với 01 bài báo gốc" in j["overall"]["summary_explanation"]
     assert "bài báo độc lập nào" not in j["overall"]["summary_explanation"]
+
+
+def test_real_mode_explanation_matches_layer_status(client, monkeypatch):
+    from backend import config
+    monkeypatch.setattr(config, "MOCK_MODE", False)
+    j = post(client, {"input_type": "url", "url": "https://www.dantri.com.vn/a"}).json()
+    msg = j["overall"]["summary_explanation"]
+    assert "văn phong" not in msg and "Lớp 2 (Ngôn ngữ)" in msg
+    assert j["extracted_metadata"] == {"title": None, "domain": "dantri.com.vn", "publish_date": None, "word_count": None}
+    assert j["layers"]["source"]["reasons"][0].startswith("Chưa cài đặt")
+
+
+def test_health_scenarios_have_vietnamese_labels(client):
+    sc = client.get("/api/v1/health").json()["mock_scenarios"]
+    assert all(set(v) == {"nhan", "mo_ta"} for v in sc.values())

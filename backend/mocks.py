@@ -7,14 +7,19 @@ from .schemas import (CrossSourceResult, Evidence, ExtractedMetadata, FactcheckR
                       Layers, LayerStatus, SourceResult, Stance)
 
 S, NA, NM = LayerStatus.scored, LayerStatus.not_applicable, LayerStatus.no_match
+# Khóa (auto, high...) là mã định danh dùng trong URL/API nên giữ ASCII không dấu; người dùng chỉ thấy nhãn tiếng Việt.
 SCENARIOS = {
-    "auto": "URL -> 'unverified'; văn bản -> 'insufficient'",
-    "unverified": "Có nguồn + văn phong, chưa đối chiếu được nội dung -> trần TRUNG BÌNH",
-    "high": "3 báo độc lập đưa tin tương đồng -> CAO",
-    "override": "Khớp claim SAI đủ 3 điều kiện -> Override cứng, THẤP",
-    "refute": "2 báo chính thống bác bỏ -> banner đỏ (URL vẫn TRUNG BÌNH theo v4: lỗ hổng cần luật v4.1)",
-    "provenance": "Văn bản chép nguyên văn 1 bài báo, không có nguồn độc lập thứ 2",
-    "insufficient": "Chỉ có Lớp 2 -> CHƯA ĐỦ BẰNG CHỨNG",
+    "auto": {"nhan": "Tự động", "mo_ta": "URL: có nguồn và văn phong nhưng chưa đối chiếu được nội dung. Văn bản: chỉ có Lớp 2."},
+    "unverified": {"nhan": "Chưa đối chiếu được nội dung",
+                   "mo_ta": "Có nguồn uy tín và văn phong trung tính, nhưng chưa có dữ liệu kiểm chứng hay báo độc lập, nên không vượt quá mức TRUNG BÌNH."},
+    "high": {"nhan": "Độ tin cậy cao", "mo_ta": "3 báo độc lập cùng đưa tin tương đồng trong 48 giờ qua."},
+    "override": {"nhan": "Khớp nhận định đã bị bác bỏ",
+                 "mo_ta": "Khớp một nhận định đã kiểm chứng là SAI, đủ cả 3 điều kiện, nên điểm bị khóa ở mức THẤP."},
+    "refute": {"nhan": "Có báo chính thống bác bỏ",
+               "mo_ta": "2 báo chính thống đưa tin bác bỏ: hiện cảnh báo đỏ. Với URL, điểm vẫn ở mức TRUNG BÌNH theo v4 (lỗ hổng chờ luật v4.1)."},
+    "provenance": {"nhan": "Chép nguyên văn 1 bài báo",
+                   "mo_ta": "Văn bản trùng gần nguyên văn 1 bài báo gốc, chưa có nguồn độc lập thứ 2."},
+    "insufficient": {"nhan": "Chưa đủ bằng chứng", "mo_ta": "Chỉ phân tích được văn phong (Lớp 2)."},
 }
 MOCK_NOTE = "(giả lập)"
 

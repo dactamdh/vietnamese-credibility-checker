@@ -56,7 +56,7 @@ def health():
 
 @app.post("/api/v1/analyze", response_model=AnalyzeResponse)
 def analyze(req: AnalyzeRequest,
-            mock_scenario: Optional[str] = Query(None, description="Chỉ dùng khi MOCK_MODE=1: " + ", ".join(mocks.SCENARIOS))):
+            mock_scenario: Optional[str] = Query(None, description="Chỉ dùng khi MOCK_MODE=1. Giá trị: " + ", ".join(mocks.SCENARIOS))):
     if mock_scenario is not None and mock_scenario not in mocks.SCENARIOS:
         raise HTTPException(422, f"mock_scenario phải là một trong: {', '.join(mocks.SCENARIOS)}")
     return pipeline.run(req, mock_scenario if config.MOCK_MODE else None)

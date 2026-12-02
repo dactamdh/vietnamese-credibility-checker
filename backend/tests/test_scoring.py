@@ -103,3 +103,12 @@ def test_block_high_on_by_default():
                            refuting_sources_count=1)
     o = combine(L(src=1.0, lang=1.0, cs=cs), ScoringConfig(tau_l3=0.85))
     assert o.trust_level == TrustLevel.MEDIUM and o.score == 0.74 and o.contradiction_banner
+
+
+def test_insufficient_message_reflects_status():
+    url_l1_error = Layers(source=SourceResult(status=LayerStatus.error), language=LanguageResult(status=S, score=0.8),
+                          factcheck=FactcheckResult(status=NM), crosssource=CrossSourceResult(status=NM))
+    msg = combine(url_l1_error, CFG).summary_explanation
+    assert "chưa đánh giá được nguồn đăng tải" in msg and "không có nguồn đăng tải" not in msg
+    text_only = combine(L(lang=0.8), CFG).summary_explanation
+    assert "đầu vào là văn bản" in text_only
