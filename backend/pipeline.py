@@ -37,9 +37,19 @@ def run(req: AnalyzeRequest, mock_scenario: str | None = None, cfg: ScoringConfi
     cfg = cfg or ScoringConfig()
     is_url = req.input_type == InputType.url
     fetch_ms = 0
+    # Văn bản thuần quá ngắn: Lớp 2 đứng ngoài, quyết định TRƯỚC khi gọi mô hình để không tốn suy luận vô ích.
+    # Lớp 3/4 vẫn chạy, trọng số tự chuẩn hóa lại. Với URL, Lớp 2 chấm tiêu đề + sapo và tự áp ngưỡng (Tuần 2).
+    short_text_l2 = None
+    if not is_url:
+        n = count_words(req.text or "")
+        if n < config.L2_MIN_WORDS:
+            short_text_l2 = LanguageResult(status=LayerStatus.not_applicable, reasons=[
+                f"Văn bản có {n} từ, quá ngắn để đánh giá cách viết (cần từ {config.L2_MIN_WORDS} từ)"])
 
     if config.MOCK_MODE:
-        layers, meta = mocks.build(mock_scenario or "auto", req.input_type)
+        layers, meta = mocks.build(mock_scenario or "auto", req.input_type, req.url)
+        if short_text_l2 is not None:
+            layers.language = short_text_l2
         if cfg.tau_l3 is None:
             cfg = replace(cfg, tau_l3=config.MOCK_TAU_L3)
     else:
@@ -62,7 +72,7 @@ def run(req: AnalyzeRequest, mock_scenario: str | None = None, cfg: ScoringConfi
             src = _safe(source.analyze, SourceResult, ctx)
         layers = Layers(
             source=src,
-            language=_safe(language.analyze, LanguageResult, ctx),
+            language=short_text_l2 or _safe(language.analyze, LanguageResult, ctx),
             factcheck=_safe(factcheck.analyze, FactcheckResult, ctx, cfg.tau_l3),
             crosssource=_safe(crosssource.analyze, CrossSourceResult, ctx),
         )

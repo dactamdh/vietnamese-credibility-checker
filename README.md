@@ -47,6 +47,8 @@ Mở http://localhost:5173 (Vite chuyển tiếp `/api` sang cổng 8000).
 - Lớp 4 chỉ có `provenance_match`, không có nguồn độc lập thứ 2 → `status = no_match`, `independent_sources_count = 1`,
   vẫn trả evidence bài gốc; với văn bản thuần kết quả là CHƯA ĐỦ BẰNG CHỨNG kèm câu giải thích riêng (Phương án A).
   Lớp 1 KHÔNG chấm tên miền bài gốc (giữ đo ablation sạch; cosine cao không chứng minh văn bản chưa bị sửa).
+- Đầu vào văn bản tối thiểu 5 từ (tít báo, tin 1 dòng vẫn kiểm tra được). Dưới 15 từ, Lớp 2 'không áp dụng'
+  (ngưỡng 15 tạm, chốt Tuần 2 bằng AUC nhóm bài ngắn của ReINTEL); Lớp 3/4 vẫn chạy.
 - URL mạng xã hội đóng (facebook.com, tiktok.com, zalo.me...) bị từ chối ngay ở request, kèm hướng dẫn dán văn bản.
 - `key_entities` rỗng → không bao giờ kích hoạt Override.
 - `TAU_L3` để trống → Override tắt (mock dùng 0.85 để minh họa).
@@ -62,6 +64,20 @@ Mở http://localhost:5173 (Vite chuyển tiếp `/api` sang cổng 8000).
 - Provenance (Tuần 4): căn chỉnh token `utils.text_norm.align_reference` (title + sapo vs đầu vào) thay cho cosine;
   `identical` chỉ True khi không có token nào khác; ngưỡng chốt trên cặp tạo từ rss_archive, không dùng Tập 3.
   Giới hạn: rss_archive chỉ có title + sapo nên người dùng chỉ chép phần thân bài sẽ không được nhận diện.
+
+## Nhật ký quyết định v4.1 (dùng cho Chương 3)
+
+| Ngày | Quyết định | Lý do chính |
+|---|---|---|
+| 01/12 | Bỏ hệ số trừ liên tục khi Lớp 4 REFUTE; `REFUTE_BLOCK_HIGH=1` bật sẵn; `REFUTE_MULTI_SOURCE_CAP` chờ Dev | Không có Dev chứa điểm L1/L2; chi phí sai lầm bất đối xứng |
+| 01/12 | Lớp 1 không chấm tên miền bài gốc provenance; provenance đo bằng căn chỉnh token | Chép rồi sửa chữ vẫn có cosine cao; giữ ablation sạch |
+| 02/12 | Đầu vào tối thiểu 5 từ; dưới 15 từ Lớp 2 'không áp dụng' | Tít báo/tin 1 dòng là dạng lan truyền phổ biến; Lớp 3/4 hợp với câu ngắn |
+| 02/12 | Theo dõi riêng nhóm truy vấn 5–14 từ ở Lớp 4 (Tuần 4) | Câu ngắn chung chung dễ kéo nhầm bài cùng chủ đề thành SUPPORT |
+| 02/12 | KHÔNG rút Lớp 2 khỏi điểm khi đã có báo xác nhận; chỉ thêm câu giải thích "có báo xác nhận nhưng giật tít" | Lớp 4 MVP gắn SUPPORT theo chủ đề, Lớp 2 là phanh an toàn với tin xuyên tạc sự kiện có thật; khung CRAAP tính cả cách trình bày |
+| 02/12 | Giao diện gọi Lớp 2 là "Cách trình bày" + chú thích; khóa JSON giữ `language` | Tránh đọc điểm Lớp 2 thấp thành "tin sai" |
+| 02/12 | Đo Lớp 2 trên 2 nhóm "giật tít + đúng" / "giật tít + sai" ở Tuần 3 (sau khi có mô hình L2); KHÔNG đưa vào Tập 3 | Chống rò rỉ Test; mục tiêu là đo mức tách biệt, không phải "gắn nhầm cờ" |
+| 03/12 | Phạm vi: tin mới (Lớp 4, 48h) + tin đồn đã từng kiểm chứng ở mọi thời điểm (kho Lớp 3); sự kiện cũ ngoài kho -> chưa đủ bằng chứng. Mở rộng "lịch sử" bằng kho Lớp 3, không nới cửa sổ Lớp 4. Tuần 4 (tùy chọn): mục "Bài liên quan trước đây" từ rss_archive, KHÔNG tính điểm, trường JSON riêng ngoài `evidences`, luôn chặn `published_at <= t_check` | Không hệ thống nào phủ toàn bộ lịch sử; nới cửa sổ làm bài cũ cùng chủ đề thành SUPPORT nhầm; chặn rò rỉ thời gian khi đánh giá Tập 3 |
+| 03/12 | Bản chính chỉ nguồn tiếng Việt; nguồn nước ngoài là mở rộng có điều kiện (Tuần 5–6), hiển thị riêng, chưa tính vào nguồn độc lập. Tuần 2 thêm cột `lang` cho rss_archive; Tuần 4 đo tỉ lệ câu hỏi về sự kiện quốc tế mà Lớp 4 không tìm thấy. Claim tiếng Anh trong Lớp 3 bắt buộc có alias tiếng Việt cho phần sự kiện/số liệu, không chỉ tên riêng | Khó nhất là stance và gộp trùng bài dịch giữa 2 ngôn ngữ; tên riêng Latin giống nhau ở 2 ngôn ngữ nên chỉ khớp tên là chưa đủ chặn override nhầm |
 
 ## Dữ liệu không đưa lên GitHub
 

@@ -3,30 +3,40 @@
 Mỗi kịch bản minh họa một nhánh của scoring.py. Mọi evidence đều ghi rõ '(giả lập)'.
 Chọn qua query param: POST /api/v1/analyze?mock_scenario=refute
 """
+from urllib.parse import urlparse
+
 from .schemas import (CrossSourceResult, Evidence, ExtractedMetadata, FactcheckResult, InputType, LanguageResult,
                       Layers, LayerStatus, SourceResult, Stance)
 
 S, NA, NM = LayerStatus.scored, LayerStatus.not_applicable, LayerStatus.no_match
 # Khóa (auto, high...) là mã định danh dùng trong URL/API nên giữ ASCII không dấu; người dùng chỉ thấy nhãn tiếng Việt.
+# Mỗi kịch bản chỉ dùng cho loại đầu vào mà nó có nghĩa: giao diện chỉ hiện kịch bản hợp lệ với tab đang mở,
+# backend từ chối tổ hợp không hợp lệ (vd 'provenance' với URL).
 SCENARIOS = {
-    "auto": {"nhan": "Tự động", "mo_ta": "URL: có nguồn và văn phong nhưng chưa đối chiếu được nội dung. Văn bản: chỉ có Lớp 2."},
-    "unverified": {"nhan": "Chưa đối chiếu được nội dung",
-                   "mo_ta": "Có nguồn uy tín và văn phong trung tính, nhưng chưa có dữ liệu kiểm chứng hay báo độc lập, nên không vượt quá mức TRUNG BÌNH."},
-    "high": {"nhan": "Độ tin cậy cao", "mo_ta": "3 báo độc lập cùng đưa tin tương đồng trong 48 giờ qua."},
-    "override": {"nhan": "Khớp nhận định đã bị bác bỏ",
-                 "mo_ta": "Khớp một nhận định đã kiểm chứng là SAI, đủ cả 3 điều kiện, nên điểm bị khóa ở mức THẤP."},
-    "refute": {"nhan": "Có báo chính thống bác bỏ",
-               "mo_ta": "2 báo chính thống đưa tin bác bỏ: hiện cảnh báo đỏ. Với URL, điểm vẫn ở mức TRUNG BÌNH theo v4 (lỗ hổng chờ luật v4.1)."},
-    "provenance": {"nhan": "Chép nguyên văn 1 bài báo",
-                   "mo_ta": "Văn bản trùng gần nguyên văn 1 bài báo gốc, chưa có nguồn độc lập thứ 2."},
-    "insufficient": {"nhan": "Chưa đủ bằng chứng", "mo_ta": "Chỉ phân tích được văn phong (Lớp 2)."},
+    "auto": {"nhan": "Tự động", "ap_dung": ["url", "text"]},
+    "unverified": {"nhan": "Chưa đối chiếu được nội dung", "ap_dung": ["url"]},
+    "high": {"nhan": "Độ tin cậy cao", "ap_dung": ["url", "text"]},
+    "override": {"nhan": "Khớp tin đã bị xác minh là sai", "ap_dung": ["url", "text"]},
+    "refute": {"nhan": "Có báo chính thống bác bỏ", "ap_dung": ["url", "text"]},
+    "provenance": {"nhan": "Chép gần nguyên văn 1 bài báo", "ap_dung": ["text"]},
+    "insufficient": {"nhan": "Chưa đủ bằng chứng", "ap_dung": ["text"]},
 }
+
+
+def input_kind(input_type: InputType) -> str:
+    return "url" if input_type == InputType.url else "text"
+
+
 MOCK_NOTE = "(giả lập)"
 
 
 def _source(is_url: bool, score: float = 0.9) -> SourceResult:
     if not is_url:
         return SourceResult(status=NA, reasons=["Đầu vào là văn bản, không có nguồn đăng tải để đánh giá"])
+    if score < 0.5:   # lý do phải khớp với điểm: điểm thấp thì không được ghi "uy tín"
+        return SourceResult(status=S, score=score, reasons=[
+            f"Tên miền chưa có trong danh sách nguồn uy tín {MOCK_NOTE}",
+            f"Không tìm thấy tên tác giả hoặc tòa soạn {MOCK_NOTE}"])
     return SourceResult(status=S, score=score, reasons=[
         f"Tên miền thuộc danh sách cơ quan báo chí uy tín {MOCK_NOTE}", f"Có tên tác giả và tòa soạn {MOCK_NOTE}"])
 
@@ -52,11 +62,28 @@ def _art(title, src, url, stance, sim, published="2026-12-01T08:30:00+07:00", in
                     similarity=sim, stance=stance, is_independent_source=indep)
 
 
-def build(scenario: str, input_type: InputType) -> tuple[Layers, ExtractedMetadata | None]:
+def _tag(layers: Layers) -> Layers:
+    """Gắn '(giả lập)' vào MỌI lý do của lớp có tham gia (kể cả 'không tìm thấy'), để không lý do nào trông như
+    kết quả tra cứu thật. Lớp not_applicable giữ nguyên vì đó là hành vi thật của hệ thống."""
+    for k in ("source", "language", "factcheck", "crosssource"):
+        layer = getattr(layers, k)
+        if layer.status != NA:
+            layer.reasons = [r if MOCK_NOTE in r else f"{r} {MOCK_NOTE}" for r in layer.reasons]
+    return layers
+
+
+def build(scenario: str, input_type: InputType, url: str | None = None) -> tuple[Layers, ExtractedMetadata | None]:
+    layers, meta = _build(scenario, input_type, url)
+    return _tag(layers), meta
+
+
+def _build(scenario: str, input_type: InputType, url: str | None) -> tuple[Layers, ExtractedMetadata | None]:
     is_url = input_type == InputType.url
     if scenario == "auto":
         scenario = "unverified" if is_url else "insufficient"
-    meta = ExtractedMetadata(title=f"Tiêu đề bài viết {MOCK_NOTE}", domain="example.vn",
+    host = (urlparse(url).hostname or "").lower() if url else ""
+    domain = (host[4:] if host.startswith("www.") else host) or "example.vn"
+    meta = ExtractedMetadata(title=f"Tiêu đề bài viết {MOCK_NOTE}", domain=domain,
                              publish_date="2026-12-01", word_count=420) if is_url else None
 
     if scenario in ("unverified", "insufficient"):

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-const MIN_WORDS = 15;
+const MIN_WORDS = 5; // tối thiểu để gửi
+const L2_MIN_WORDS = 15; // dưới mức này hệ thống không đánh giá cách viết (Lớp 2)
 const LEVEL_STYLE = {
   HIGH: "bg-emerald-600 text-white",
   MEDIUM: "bg-amber-500 text-white",
@@ -9,10 +10,12 @@ const LEVEL_STYLE = {
 };
 const LAYER_NAME = {
   source: "Lớp 1 · Nguồn",
-  language: "Lớp 2 · Ngôn ngữ",
+  language: "Lớp 2 · Cách trình bày",
   factcheck: "Lớp 3 · Kiểm chứng",
   crosssource: "Lớp 4 · Đối chiếu chéo",
 };
+// Chú thích dưới tên lớp (chốt 02/12): tránh người dùng đọc điểm Lớp 2 thấp thành "tin này sai".
+const LAYER_NOTE = { language: "Đánh giá dựa trên cách viết, không kiểm tra nội dung đúng hay sai" };
 const STATUS_VI = {
   scored: "Đã chấm",
   not_applicable: "Không áp dụng",
@@ -32,7 +35,7 @@ const STANCE_VI = {
   NEUTRAL: "Trung lập",
   provenance_match: "Bài gốc",
 };
-const LAYER_SHORT = { source: "Nguồn", language: "Ngôn ngữ", factcheck: "Kiểm chứng", crosssource: "Đối chiếu chéo" };
+const LAYER_SHORT = { source: "Nguồn", language: "Cách trình bày", factcheck: "Kiểm chứng", crosssource: "Đối chiếu chéo" };
 const CAPS_VI = {
   override_L3: "Khóa ở mức THẤP do khớp nhận định đã kiểm chứng là SAI (Lớp 3)",
   unverified_cap: "Không vượt quá mức TRUNG BÌNH vì chưa đối chiếu được nội dung",
@@ -44,7 +47,8 @@ const CAPS_VI = {
 const fmt = (x, digits = 2) =>
   x == null ? "—" : x.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-const countWords = (s) => (s.trim() ? s.trim().split(/\s+/).length : 0);
+// Chỉ đếm cụm có ít nhất 1 chữ cái/chữ số (khớp count_words() ở backend): emoji, "..." đứng riêng không tính.
+const countWords = (s) => s.split(/\s+/).filter((t) => /[\p{L}\p{N}]/u.test(t)).length;
 
 function errorMessage(body, status) {
   if (body && Array.isArray(body.detail)) {
@@ -94,6 +98,8 @@ export default function App() {
     setResult(null);
     setError("");
     setInputType(k);
+    // Kịch bản giả lập không có nghĩa với loại đầu vào mới (vd "Chép nguyên văn" với URL) -> về "Tự động"
+    if (!health?.mock_scenarios?.[scenario]?.ap_dung?.includes(k)) setScenario("auto");
   }
 
   async function submit(e) {
@@ -184,11 +190,16 @@ export default function App() {
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={6}
-              placeholder={`Dán đoạn tin cần kiểm tra (tối thiểu ${MIN_WORDS} từ)`}
+              placeholder={`Dán đoạn tin cần kiểm tra, kể cả tít báo hay tin một dòng (tối thiểu ${MIN_WORDS} từ)`}
               className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
             />
             <p className={`mt-1 text-xs ${words >= MIN_WORDS ? "text-stone-500" : "text-red-600"}`}>
-              {words} từ (tối thiểu {MIN_WORDS})
+              {words} từ
+              {words < MIN_WORDS
+                ? ` (cần tối thiểu ${MIN_WORDS} từ)`
+                : words < L2_MIN_WORDS
+                  ? ` · dưới ${L2_MIN_WORDS} từ nên hệ thống sẽ không đánh giá cách viết, chỉ đối chiếu nội dung`
+                  : ""}
             </p>
           </div>
         )}
@@ -202,7 +213,9 @@ export default function App() {
                 onChange={(e) => setScenario(e.target.value)}
                 className="rounded-md border border-stone-300 bg-white px-2 py-1 text-sm"
               >
-                {Object.entries(health.mock_scenarios || {}).map(([k, v]) => (
+                {Object.entries(health.mock_scenarios || {})
+                  .filter(([, v]) => v.ap_dung?.includes(inputType))
+                  .map(([k, v]) => (
                   <option key={k} value={k}>
                     {v.nhan}
                   </option>
@@ -218,7 +231,6 @@ export default function App() {
             {loading ? "Đang phân tích…" : "Kiểm tra"}
           </button>
         </div>
-        {health?.mock_mode && <p className="mt-2 text-xs text-stone-500">{health.mock_scenarios?.[scenario]?.mo_ta}</p>}
       </form>
 
       {error && (
@@ -285,14 +297,14 @@ function Result({ r }) {
 
       <div className="grid gap-3 sm:grid-cols-2">
         {Object.entries(r.layers).map(([k, layer]) => (
-          <LayerCard key={k} name={LAYER_NAME[k]} layer={layer} weight={o.applied_weights[k]} />
+          <LayerCard key={k} name={LAYER_NAME[k]} note={LAYER_NOTE[k]} layer={layer} weight={o.score !== null ? o.applied_weights[k] : null} />
         ))}
       </div>
     </section>
   );
 }
 
-function LayerCard({ name, layer, weight }) {
+function LayerCard({ name, note, layer, weight }) {
   const active = layer.status === "scored";
   return (
     <div className={`rounded-xl border bg-white p-4 shadow-sm ${active ? "border-stone-200" : "border-dashed border-stone-300"}`}>
@@ -300,9 +312,10 @@ function LayerCard({ name, layer, weight }) {
         <h3 className="text-sm font-semibold">{name}</h3>
         <span className="text-xs text-stone-500">{STATUS_VI[layer.status]}</span>
       </div>
+      {note && <p className="text-[11px] text-stone-500">{note}</p>}
       <div className="mt-1 flex items-baseline gap-2">
         <span className="text-xl font-semibold tabular-nums">{active ? fmt(layer.score) : "—"}</span>
-        {active && <span className="text-xs text-stone-500">trọng số {fmt(weight, 3)}</span>}
+        {active && weight != null && <span className="text-xs text-stone-500">trọng số {fmt(weight, 3)}</span>}
       </div>
       {layer.provenance_matched && (
         <p className="mt-1 text-xs text-sky-800">

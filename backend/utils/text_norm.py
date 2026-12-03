@@ -23,7 +23,9 @@ from decimal import Decimal, InvalidOperation
 # Dấu thanh (combining) -> mã thanh. Dấu mũ/trăng/móc (â ă ơ ư ê ô) KHÔNG nằm ở đây nên được giữ lại.
 TONE_MARKS = {"́": "1", "̀": "2", "̉": "3", "̃": "4", "̣": "5"}
 TOKEN_RE = re.compile(r"\d+(?:\.\d+)?|\w+")
-WORD_RE = re.compile(r"\S+")
+# Một "từ" phải chứa ít nhất 1 chữ cái hoặc chữ số: emoji đứng riêng (🔥 ❌), "...", "-" không được tính,
+# để không lách được mốc 5 / 15 từ bằng biểu tượng. Frontend (App.jsx countWords) dùng đúng quy tắc này.
+WORD_RE = re.compile(r"\S*[^\W_]\S*")
 
 _UNITS = {"tỷ": 10**9, "tỉ": 10**9, "ty": 10**9, "ti": 10**9, "triệu": 10**6, "trieu": 10**6, "tr": 10**6,
           "nghìn": 10**3, "ngàn": 10**3, "nghin": 10**3, "ngan": 10**3, "k": 10**3}

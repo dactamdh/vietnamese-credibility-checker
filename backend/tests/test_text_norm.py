@@ -110,3 +110,11 @@ def test_alignment_intro_words_do_not_inflate_coverage():
     r = align_reference(SAPO, intro + SAPO.replace("Bộ Tài chính cho biết", "Có tin cho biết", 1))
     assert r.coverage < 1.0 and not r.identical
     assert all(d[0] != "insert" for d in r.diffs) and r.diffs[0][1] == "bộ tài chính"
+
+
+def test_count_words_ignores_standalone_symbols():
+    from backend.utils.text_norm import count_words
+    assert count_words("🔥 ❌ ... - !!!") == 0
+    assert count_words("🔥NO.1 HOTSEARCH WEIBO🔥") == 3          # emoji dính chữ vẫn tính theo cụm có chữ
+    assert count_words("Bị chính chủ gọi tên còn không buồn reply ❌") == 9
+    assert count_words("NHIỀU LẦN ... VỚI ALICE HUANG") == 5

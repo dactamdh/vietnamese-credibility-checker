@@ -6,7 +6,8 @@ Thứ tự áp dụng:
   2. Score_raw = Σ w'_i × s_i.
   3. Ưu tiên 1 - Override cứng CHỈ Lớp 3: verdict 'SAI' AND cosine >= tau_L3 AND key_entities_matched -> min(score, 0.25).
   4. Ưu tiên 3 - Lớp 3 và Lớp 4 đều không 'scored' -> min(score, 0.74) + content_unverified.
-  5. Lớp 4 có REFUTE -> contradiction_banner; các luật v4.1 (mặc định tắt) chạy ở đây.
+  5. Lớp 4 có REFUTE -> contradiction_banner; luật v4.1: REFUTE_BLOCK_HIGH (bật sẵn) và
+     REFUTE_MULTI_SOURCE_CAP (tắt, chờ Dev) chạy ở đây.
   6. Phân mức theo điểm đã làm tròn 3 chữ số (để số hiển thị và mức luôn khớp nhau).
 """
 from .config import ScoringConfig
@@ -87,7 +88,7 @@ def combine(layers: Layers, cfg: ScoringConfig | None = None) -> Overall:
     )
 
 
-LAYER_VI = {"source": "Lớp 1 (Nguồn)", "language": "Lớp 2 (Ngôn ngữ)", "factcheck": "Lớp 3 (Kiểm chứng)",
+LAYER_VI = {"source": "Lớp 1 (Nguồn)", "language": "Lớp 2 (Cách trình bày)", "factcheck": "Lớp 3 (Kiểm chứng)",
             "crosssource": "Lớp 4 (Đối chiếu chéo)"}
 
 
@@ -95,16 +96,23 @@ def _insufficient_message(layers: Layers, avail: list[str]) -> str:
     """Câu giải thích cho CHƯA ĐỦ BẰNG CHỨNG, dựa đúng vào trạng thái từng lớp (không nói 'phân tích được văn phong'
     khi chính Lớp 2 cũng lỗi; không nói 'không có nguồn đăng tải' khi đầu vào là URL nhưng Lớp 1 lỗi)."""
     status = {k: getattr(layers, k).status for k in LAYER_KEYS}
+    if layers.crosssource.provenance_matched:
+        return ("Đoạn văn bản trùng khớp rất cao với 01 bài báo gốc (xác định nguồn gốc), nhưng hệ thống chưa tìm thấy "
+                "nguồn báo chí độc lập thứ 2 hoặc dữ liệu kiểm chứng để đối chiếu chéo. Hãy mở bài gốc bên dưới để "
+                "kiểm tra nội dung có bị chỉnh sửa câu chữ, con số hay không.")
     if not avail:
         broken = [LAYER_VI[k] for k in LAYER_KEYS if status[k] == LayerStatus.error]
         if broken:
             return ("Chưa phân tích được lớp nào cho đầu vào này: " + ", ".join(broken) + " đang lỗi hoặc chưa được "
                     "cài đặt. Hệ thống không đưa ra đánh giá độ tin cậy trong trường hợp này.")
-        return "Chưa có tín hiệu nào đủ để đánh giá độ tin cậy của đầu vào này."
-    if layers.crosssource.provenance_matched:
-        return ("Đoạn văn bản trùng khớp rất cao với 01 bài báo gốc (xác định nguồn gốc), nhưng hệ thống chưa tìm thấy "
-                "nguồn báo chí độc lập thứ 2 hoặc dữ liệu kiểm chứng để đối chiếu chéo. Hãy mở bài gốc bên dưới để "
-                "kiểm tra nội dung có bị chỉnh sửa câu chữ, con số hay không.")
+        gaps = []
+        if status["language"] == LayerStatus.not_applicable:
+            gaps.append("văn bản quá ngắn để đánh giá cách viết")
+        if status["source"] == LayerStatus.not_applicable:
+            gaps.append("không có nguồn đăng tải để đánh giá")
+        gaps.append("chưa tìm thấy nhận định kiểm chứng hay bài báo độc lập nào đưa tin tương tự để đối chiếu")
+        return ("Chưa đủ căn cứ để đánh giá: " + "; ".join(gaps) + ". Có thể thử lại sau khi có thêm báo đưa tin, "
+                "hoặc dán đường link bài gốc nếu có.")
     src = ("đầu vào là văn bản nên không có nguồn đăng tải để đánh giá" if status["source"] == LayerStatus.not_applicable
            else "chưa đánh giá được nguồn đăng tải")
     if LayerStatus.error in (status["factcheck"], status["crosssource"]):
@@ -135,8 +143,16 @@ def _explain(layers: Layers, level: TrustLevel, override: bool, unverified: bool
             parts.append("Hệ thống chưa tìm thấy dữ liệu kiểm chứng hoặc nguồn báo chí độc lập để đối chiếu nội dung này, "
                          "nên mức đánh giá không vượt quá TRUNG BÌNH.")
     if not parts:
-        cs = layers.crosssource
-        if cs.status == LayerStatus.scored and cs.supporting_sources_count > 0:
+        cs, lang = layers.crosssource, layers.language
+        corroborated = cs.status == LayerStatus.scored and cs.supporting_sources_count > 0
+        sensational = lang.status == LayerStatus.scored and lang.score < 0.5
+        if corroborated and sensational and level != TrustLevel.HIGH:
+            # Chốt 02/12: KHÔNG rút Lớp 2 khỏi điểm khi đã có báo xác nhận (Lớp 4 MVP chưa đủ chắc về stance), nhưng
+            # phải giải thích rõ vì sao tin có báo xác nhận vẫn chỉ ở mức này.
+            return (f"Có {cs.supporting_sources_count} nguồn báo chí độc lập đưa tin về nội dung tương tự, nhưng cách "
+                    "trình bày có dấu hiệu giật tít nên mức đánh giá bị kéo xuống. Hãy đọc tin từ các nguồn báo "
+                    "được liệt kê ở phần Đối chiếu chéo.")
+        if corroborated:
             parts.append(f"Có {cs.supporting_sources_count} nguồn báo chí độc lập đưa tin tương đồng trong 48 giờ qua.")
         parts.append({TrustLevel.HIGH: "Các tín hiệu nguồn, văn phong và đối chiếu nhìn chung nhất quán.",
                       TrustLevel.MEDIUM: "Các tín hiệu chưa nhất quán; nên đọc kỹ phần chi tiết từng lớp.",

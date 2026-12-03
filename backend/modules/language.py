@@ -1,4 +1,5 @@
-"""Lớp 2 - Ngôn ngữ (Tuần 2; PhoBERT song song Tuần 3-4).
+"""Lớp 2 - Phân tích ngôn ngữ và cách trình bày (Tuần 2; PhoBERT song song Tuần 3-4).
+Giao diện gọi là "Cách trình bày"; khóa JSON vẫn là `language` theo hợp đồng mục 5 v4.
 
 Việc cần làm (theo kết quả kiểm tra ReINTEL 30/11-01/12):
 - Bài dài (URL) -> chỉ chấm Tiêu đề + Sapo (analyzed_scope='title_and_sapo'); văn bản thuần -> full_text.

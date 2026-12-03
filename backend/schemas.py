@@ -68,8 +68,8 @@ class AnalyzeRequest(BaseModel):
                 raise ValueError(f"input_type='{self.input_type.value}' cần trường text")
             self.text = nfc(self.text).strip()
             n = count_words(self.text)
-            if n < config.MIN_WORDS:
-                raise ValueError(f"Văn bản cần tối thiểu {config.MIN_WORDS} từ (hiện có {n})")
+            if n < config.MIN_INPUT_WORDS:
+                raise ValueError(f"Văn bản cần tối thiểu {config.MIN_INPUT_WORDS} từ (hiện có {n})")
         return self
 
 

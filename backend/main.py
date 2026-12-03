@@ -59,6 +59,8 @@ def analyze(req: AnalyzeRequest,
             mock_scenario: Optional[str] = Query(None, description="Chỉ dùng khi MOCK_MODE=1. Giá trị: " + ", ".join(mocks.SCENARIOS))):
     if mock_scenario is not None and mock_scenario not in mocks.SCENARIOS:
         raise HTTPException(422, f"mock_scenario phải là một trong: {', '.join(mocks.SCENARIOS)}")
+    if mock_scenario and mocks.input_kind(req.input_type) not in mocks.SCENARIOS[mock_scenario]["ap_dung"]:
+        raise HTTPException(422, f"Kịch bản '{mocks.SCENARIOS[mock_scenario]['nhan']}' không dùng cho loại đầu vào này")
     return pipeline.run(req, mock_scenario if config.MOCK_MODE else None)
 
 

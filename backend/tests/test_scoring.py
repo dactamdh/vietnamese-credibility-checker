@@ -112,3 +112,11 @@ def test_insufficient_message_reflects_status():
     assert "chưa đánh giá được nguồn đăng tải" in msg and "không có nguồn đăng tải" not in msg
     text_only = combine(L(lang=0.8), CFG).summary_explanation
     assert "đầu vào là văn bản" in text_only
+
+
+def test_corroborated_but_sensational_explained_not_rescued():
+    """Chốt 02/12: không rút Lớp 2 khỏi điểm khi có báo xác nhận; chỉ giải thích rõ."""
+    cs = CrossSourceResult(status=S, score=0.9, independent_sources_count=3, supporting_sources_count=3)
+    o = combine(L(lang=0.15, cs=cs), CFG)
+    assert o.score == pytest.approx(0.567, abs=1e-3) and o.trust_level == TrustLevel.MEDIUM
+    assert "giật tít" in o.summary_explanation and "3 nguồn" in o.summary_explanation

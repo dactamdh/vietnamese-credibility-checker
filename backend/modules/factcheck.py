@@ -8,6 +8,10 @@ Việc cần làm:
 - Top-K; nếu cosine cao nhất < tau_L3 -> status 'no_match'.
 - key_entities: utils.text_norm.match_key_entities(row.key_entities, văn bản đầu vào).
 - Trả FactcheckResult với top_cosine, verdict, key_entities_matched (3 điều kiện Override do scoring.py quyết).
+- Claim tiếng Anh (nếu gom từ Google Fact Check, chốt 03/12): key_entities BẮT BUỘC có ít nhất 1 nhóm không phải tên
+  riêng (sự kiện/số liệu) kèm alias tiếng Việt. Tên riêng Latin ('Jensen Huang', 'Nvidia') giống nhau ở 2 ngôn ngữ nên
+  chỉ khớp tên sẽ để override bắn nhầm sang tin KHÁC về cùng người. Cosine cross-lingual thường thấp hơn đơn ngữ:
+  Dev chọn tau_L3 phải có cặp cross-lingual, hoặc chọn tau riêng cho claim tiếng Anh.
 """
 from ..context import AnalysisContext
 from ..schemas import FactcheckResult

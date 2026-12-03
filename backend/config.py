@@ -42,7 +42,8 @@ TAU_L3 = _float_or_none("TAU_L3")
 MOCK_TAU_L3 = 0.85     # chỉ dùng ở chế độ mock để minh họa kịch bản override
 
 # ---- Đầu vào ----
-MIN_WORDS = 15
+MIN_INPUT_WORDS = 5   # chỉ chặn đầu vào rỗng/vô nghĩa; tít báo, tin 1 dòng vẫn được kiểm tra (chốt 02/12)
+L2_MIN_WORDS = 15     # dưới mức này Lớp 2 'không áp dụng'. TẠM: chốt Tuần 2 bằng AUC nhóm < 15 từ của ReINTEL
 # Mạng xã hội đóng (chặn bot, trafilatura không lấy được nội dung) -> từ chối URL, hướng dẫn dán văn bản.
 CLOSED_SOCIAL_DOMAINS = ("facebook.com", "fb.com", "fb.watch", "messenger.com", "tiktok.com", "zalo.me",
                          "instagram.com", "threads.net")
