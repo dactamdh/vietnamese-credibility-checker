@@ -12,6 +12,9 @@ reintel*.csv
 *.sqlite
 backend/data/*.faiss
 backend/data/*.joblib
+# Kết quả sinh ra mỗi lần chạy train_l2 (bản chốt cho luận văn chép tay sang thư mục báo cáo)
+backend/data/l2_report.json
+backend/data/l2_ketqua.txt
 factcheck_cache/
 results.csv
 

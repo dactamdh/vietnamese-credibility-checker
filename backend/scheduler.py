@@ -1,8 +1,8 @@
-"""Thu thập RSS nền (Tuần 2): APScheduler -> rss_archive (lưu vĩnh viễn) + dựng lại chỉ mục FAISS 48h.
+"""Thu tin RSS chạy nền cùng API (chỉ khi ENABLE_SCHEDULER=1).
 
-Tái sử dụng logic đã kiểm chứng ở week1-scripts/test_rss.py: timeout cứng, NFC + làm sạch HTML, ngày không có múi giờ
-coi là +07:00 (gắn cờ), bỏ tin thiếu link, UNIQUE(link). Ghi fetch_log để theo dõi nguồn cũ/lỗi (vd VnExpress trả bản cũ).
-Chỉ chạy khi ENABLE_SCHEDULER=1; không chạy trong luồng request.
+Cách khuyên dùng khi phát triển: chạy bộ thu tin RIÊNG ở một terminal để API khởi động lại (--reload) không làm
+gián đoạn việc thu:  python -m backend.rss.collector --loop
+Bật ENABLE_SCHEDULER=1 chỉ khi muốn một tiến trình duy nhất (vd lúc demo). Không bật cả hai cùng lúc.
 """
 import logging
 
@@ -12,9 +12,19 @@ _scheduler = None
 
 def start() -> None:
     global _scheduler
-    log.warning("scheduler.start(): chưa cài (Tuần 2) - bỏ qua")
+    if _scheduler is not None:
+        return
+    from apscheduler.schedulers.background import BackgroundScheduler
+
+    from .rss.collector import run_due
+    _scheduler = BackgroundScheduler(timezone="UTC")
+    _scheduler.add_job(run_due, "interval", minutes=1, kwargs={"quiet": False}, max_instances=1, coalesce=True)
+    _scheduler.start()
+    log.info("Đã bật thu tin RSS chạy nền (kiểm tra feed đến hạn mỗi phút)")
 
 
 def stop() -> None:
+    global _scheduler
     if _scheduler is not None:
         _scheduler.shutdown(wait=False)
+        _scheduler = None

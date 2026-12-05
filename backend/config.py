@@ -43,7 +43,15 @@ MOCK_TAU_L3 = 0.85     # chỉ dùng ở chế độ mock để minh họa kịc
 
 # ---- Đầu vào ----
 MIN_INPUT_WORDS = 5   # chỉ chặn đầu vào rỗng/vô nghĩa; tít báo, tin 1 dòng vẫn được kiểm tra (chốt 02/12)
-L2_MIN_WORDS = 15     # dưới mức này Lớp 2 'không áp dụng'. TẠM: chốt Tuần 2 bằng AUC nhóm < 15 từ của ReINTEL
+L2_MIN_WORDS = 15     # dưới mức này Lớp 2 'không áp dụng'. Chốt 05/12: dưới 15 từ ReINTEL chỉ có khoảng 14 bài
+                      # nhãn 1, AUC 0,62-0,74 với CI rộng -> chưa đủ căn cứ áp dụng (l2_report.json, mục length)
+# Dải diễn giải P(không đáng tin) của Lớp 2, lấy từ bảng tin cậy mô hình v1 (tập thử 831 bài, tỉ lệ nền 11,7%):
+#   P < 0,10 -> thực tế 2% là nhãn 1 ("gần bài đáng tin"); 0,10-0,30 -> 8-17% (quanh mức nền, "không nghiêng rõ");
+#   P >= 0,30 -> khoảng 50% ("nhiều nét giống bài không đáng tin"). Chỉ đổi câu chữ giải thích, KHÔNG đổi điểm.
+L2_RELIABLE_P = 0.10
+L2_FLAG_P = 0.30
+# Mô hình Lớp 2 do `python -m backend.train_l2` tạo ra; không lên GitHub (*.joblib trong .gitignore)
+L2_MODEL_PATH = os.getenv("L2_MODEL_PATH", os.path.join(os.path.dirname(__file__), "data", "l2_model.joblib"))
 # Mạng xã hội đóng (chặn bot, trafilatura không lấy được nội dung) -> từ chối URL, hướng dẫn dán văn bản.
 CLOSED_SOCIAL_DOMAINS = ("facebook.com", "fb.com", "fb.watch", "messenger.com", "tiktok.com", "zalo.me",
                          "instagram.com", "threads.net")

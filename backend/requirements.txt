@@ -8,12 +8,15 @@ httpx>=0.27
 
 # Bỏ comment dần theo tuần
 # trafilatura          # Lớp 1 - Tuần 2
-# tldextract
+tldextract>=5
+requests>=2.31
 # python-whois
-# scikit-learn         # Lớp 2 - Tuần 2
-# joblib
-# feedparser           # scheduler - Tuần 2
-# APScheduler
+scikit-learn>=1.3     # Lớp 2 - Tuần 2
+joblib>=1.3
+pandas>=2.0          # chỉ dùng khi huấn luyện (train_l2)
+numpy>=1.24
+feedparser>=6.0       # thu tin RSS - Tuần 2
+APScheduler>=3.10,<4
 # sentence-transformers  # Lớp 3/4 - Tuần 4
 # faiss-cpu
 # transformers         # NLI (tùy chọn) - Tuần 3

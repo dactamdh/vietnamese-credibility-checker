@@ -119,4 +119,28 @@ def test_corroborated_but_sensational_explained_not_rescued():
     cs = CrossSourceResult(status=S, score=0.9, independent_sources_count=3, supporting_sources_count=3)
     o = combine(L(lang=0.15, cs=cs), CFG)
     assert o.score == pytest.approx(0.567, abs=1e-3) and o.trust_level == TrustLevel.MEDIUM
-    assert "giật tít" in o.summary_explanation and "3 nguồn" in o.summary_explanation
+    assert "Lớp 2 (Cách trình bày)" in o.summary_explanation and "3 nguồn" in o.summary_explanation
+    assert "giật tít" not in o.summary_explanation   # mô hình L2 không thấy kiểu chữ, không được gọi là giật tít
+
+
+def test_l2_flag_threshold_shared_with_layer_card():
+    """Câu 'có báo xác nhận nhưng...' dùng đúng ngưỡng của thẻ Lớp 2 (P >= L2_FLAG_P <=> điểm <= 0,70)."""
+    from backend import config
+    cs = CrossSourceResult(status=S, score=0.9, independent_sources_count=3, supporting_sources_count=3)
+    edge = combine(L(src=0.3, lang=round(1 - config.L2_FLAG_P, 4), cs=cs), CFG)    # nguồn yếu -> TRUNG BÌNH
+    above = combine(L(src=0.3, lang=round(1 - config.L2_FLAG_P + 0.05, 4), cs=cs), CFG)
+    assert edge.trust_level == above.trust_level == TrustLevel.MEDIUM
+    assert "nhiều nét giống" in edge.summary_explanation and "nhiều nét giống" not in above.summary_explanation
+
+
+def test_l2_band_boundaries():
+    from backend.scoring import l2_band
+    assert [l2_band(x) for x in (0.95, 0.9001, 0.9, 0.82, 0.7001, 0.7, 0.35)] == [
+        "tin_cay", "tin_cay", "trung_tinh", "trung_tinh", "trung_tinh", "canh_bao", "canh_bao"]
+
+
+def test_unverified_neutral_wording_uses_same_boundary():
+    """Điểm Lớp 2 đúng 0,70: thẻ Lớp 2 cảnh báo, nên câu tổng KHÔNG được khen 'cách trình bày trung tính'."""
+    edge = combine(L(src=0.9, lang=0.7), CFG).summary_explanation
+    above = combine(L(src=0.9, lang=0.7001), CFG).summary_explanation
+    assert "trung tính" not in edge and "trung tính" in above

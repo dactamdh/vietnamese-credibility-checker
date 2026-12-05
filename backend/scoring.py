@@ -10,6 +10,7 @@ Thứ tự áp dụng:
      REFUTE_MULTI_SOURCE_CAP (tắt, chờ Dev) chạy ở đây.
   6. Phân mức theo điểm đã làm tròn 3 chữ số (để số hiển thị và mức luôn khớp nhau).
 """
+from . import config
 from .config import ScoringConfig
 from .schemas import Layers, LayerStatus, Overall, TrustLevel
 
@@ -88,6 +89,18 @@ def combine(layers: Layers, cfg: ScoringConfig | None = None) -> Overall:
     )
 
 
+def l2_band(score: float) -> str:
+    """Mức diễn giải điểm Lớp 2: 'canh_bao' | 'trung_tinh' | 'tin_cay'. MỘT định nghĩa cho cả thẻ Lớp 2
+    (modules/language.py), bản giả lập (mocks.py) và câu giải thích tổng bên dưới, để ba chỗ không bao giờ nói khác nhau.
+    So sánh theo phần vạn (điểm đã làm tròn 4 chữ số) để không lệch ở đúng biên do sai số số thực."""
+    bp = round(score * 10000)
+    if bp <= round((1 - config.L2_FLAG_P) * 10000):       # P >= 0,30 <=> điểm <= 0,70
+        return "canh_bao"
+    if bp <= round((1 - config.L2_RELIABLE_P) * 10000):   # P >= 0,10 <=> điểm <= 0,90
+        return "trung_tinh"
+    return "tin_cay"
+
+
 LAYER_VI = {"source": "Lớp 1 (Nguồn)", "language": "Lớp 2 (Cách trình bày)", "factcheck": "Lớp 3 (Kiểm chứng)",
             "crosssource": "Lớp 4 (Đối chiếu chéo)"}
 
@@ -119,7 +132,8 @@ def _insufficient_message(layers: Layers, avail: list[str]) -> str:
         content = "chưa đối chiếu được nội dung vì lớp kiểm chứng hoặc đối chiếu chéo đang lỗi hay chưa được cài đặt"
     else:
         content = "chưa tìm thấy nhận định kiểm chứng hay bài báo độc lập nào để đối chiếu"
-    return f"Chỉ phân tích được văn phong; {src}; {content}. Phần phân tích ngôn ngữ bên dưới chỉ để tham khảo."
+    return (f"Chỉ chấm được Lớp 2 (Cách trình bày); {src}; {content}. Điểm Lớp 2 bên dưới chỉ để tham khảo, "
+            "không cho biết nội dung đúng hay sai.")
 
 
 def _explain(layers: Layers, level: TrustLevel, override: bool, unverified: bool, contradiction: bool) -> str:
@@ -136,8 +150,8 @@ def _explain(layers: Layers, level: TrustLevel, override: bool, unverified: bool
     if unverified:
         src, lang = layers.source, layers.language
         if (src.status == LayerStatus.scored and src.score >= 0.7
-                and lang.status == LayerStatus.scored and lang.score >= 0.7):
-            parts.append("Nguồn tin có thẩm quyền và văn phong trung tính, nhưng hệ thống chưa tìm thấy nguồn báo chí "
+                and lang.status == LayerStatus.scored and l2_band(lang.score) != "canh_bao"):
+            parts.append("Nguồn tin có thẩm quyền và cách trình bày trung tính, nhưng hệ thống chưa tìm thấy nguồn báo chí "
                          "độc lập thứ 2 hoặc dữ liệu kiểm chứng để đối chiếu nội dung này.")
         else:
             parts.append("Hệ thống chưa tìm thấy dữ liệu kiểm chứng hoặc nguồn báo chí độc lập để đối chiếu nội dung này, "
@@ -145,16 +159,18 @@ def _explain(layers: Layers, level: TrustLevel, override: bool, unverified: bool
     if not parts:
         cs, lang = layers.crosssource, layers.language
         corroborated = cs.status == LayerStatus.scored and cs.supporting_sources_count > 0
-        sensational = lang.status == LayerStatus.scored and lang.score < 0.5
-        if corroborated and sensational and level != TrustLevel.HIGH:
+        flagged = lang.status == LayerStatus.scored and l2_band(lang.score) == "canh_bao"
+        if corroborated and flagged and level != TrustLevel.HIGH:
             # Chốt 02/12: KHÔNG rút Lớp 2 khỏi điểm khi đã có báo xác nhận (Lớp 4 MVP chưa đủ chắc về stance), nhưng
             # phải giải thích rõ vì sao tin có báo xác nhận vẫn chỉ ở mức này.
-            return (f"Có {cs.supporting_sources_count} nguồn báo chí độc lập đưa tin về nội dung tương tự, nhưng cách "
-                    "trình bày có dấu hiệu giật tít nên mức đánh giá bị kéo xuống. Hãy đọc tin từ các nguồn báo "
-                    "được liệt kê ở phần Đối chiếu chéo.")
+            # Sửa 05/12: không gọi là "giật tít" (mô hình mặc định không thấy IN HOA/emoji). Nói theo tên lớp để câu này
+            # đúng cả khi mô hình chỉ dùng từ ngữ lẫn khi bật --with-style; chi tiết nằm trên thẻ Lớp 2.
+            return (f"Có {cs.supporting_sources_count} nguồn báo chí độc lập đưa tin về nội dung tương tự, nhưng Lớp 2 "
+                    "(Cách trình bày) chấm bài này ở mức có nhiều nét giống các bài đăng bị gắn nhãn không đáng tin nên "
+                    "mức đánh giá bị kéo xuống. Hãy đọc tin từ các nguồn báo được liệt kê ở phần Đối chiếu chéo.")
         if corroborated:
             parts.append(f"Có {cs.supporting_sources_count} nguồn báo chí độc lập đưa tin tương đồng trong 48 giờ qua.")
-        parts.append({TrustLevel.HIGH: "Các tín hiệu nguồn, văn phong và đối chiếu nhìn chung nhất quán.",
+        parts.append({TrustLevel.HIGH: "Các tín hiệu về nguồn, cách trình bày và đối chiếu nhìn chung nhất quán.",
                       TrustLevel.MEDIUM: "Các tín hiệu chưa nhất quán; nên đọc kỹ phần chi tiết từng lớp.",
                       TrustLevel.LOW: "Nhiều tín hiệu cho thấy nội dung đáng ngờ; nên kiểm tra thêm từ nguồn chính thống."}[level])
     return " ".join(parts)

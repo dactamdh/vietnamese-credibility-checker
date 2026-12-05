@@ -1,0 +1,22 @@
+# Bộ câu thử Lớp 2 (nội dung HƯ CẤU, chỉ để xem mô hình phản ứng với từng kiểu viết).
+# Chạy: python -m backend.modules.language --file backend\data\l2_cau_thu.txt
+# Dự đoán trước khi chạy: đoạn 2, 3, 5 điểm thấp (<= 70); đoạn 1, 4, 6 điểm cao.
+# Nếu đoạn 2, 3, 5 vẫn trên 80 thì mới là dấu hiệu Lớp 2 có vấn đề.
+
+# 1. Tít kiểu báo, giống các bài đã thử trên giao diện
+UBND thành phố cho biết từ ngày 1/1/2027 sẽ điều chỉnh giờ hoạt động của các tuyến xe buýt nội đô để giảm ùn tắc vào giờ cao điểm buổi sáng và buổi chiều.
+
+# 2. Cùng chủ đề đoạn 1, viết kiểu tin đồn truyền miệng
+Mọi người ơi nghe nói từ tháng sau bọn nó cắt hết xe buýt rồi đấy, thì ra là để ép dân phải mua xe, báo chí thì chẳng ai nói gì cả, thật là quá đáng mà!!!
+
+# 3. Tin đồn kiểu chuỗi tin nhắn, kêu gọi chia sẻ
+KHẨN!!! Có người ở chỗ em uống nước máy xong bị ngộ độc chết rồi, nghe nói nước bị nhiễm thuốc gì đó mà bọn nó giấu dân. Mọi người chia sẻ ngay cho người nhà biết nha 😱😱😱
+
+# 4. Cùng nội dung CHƯA KIỂM CHỨNG như đoạn 3, nhưng viết theo văn báo chí
+Một người dân tại phường A được cho là đã tử vong sau khi uống nước máy nhiễm hóa chất. Theo người thân, chính quyền địa phương chưa công bố thông tin chính thức về vụ việc này.
+
+# 5. Bình luận cá nhân, giọng nói chuyện
+Nói thật chứ cái vụ này mình thấy có gì đó sai sai, dân mình thì cứ tin hết, còn mấy ông trên đó thì im re, ai thấy đúng thì nói một tiếng coi.
+
+# 6. Tít IN HOA giật gân kiểu trang tin mạng xã hội
+🔥🔥🔥 SỐC: CÔNG BỐ DANH SÁCH 10 THỰC PHẨM GÂY UNG THƯ MÀ NHÀ NÀO CŨNG ĐANG DÙNG HẰNG NGÀY, SỐ 3 KHIẾN AI CŨNG BẤT NGỜ

@@ -30,6 +30,8 @@ async def lifespan(app: FastAPI):
                 log.info("Đã nạp %s", name)
             except NotImplementedError:
                 log.warning("%s chưa cài - lớp này sẽ trả status=error", name)
+            except FileNotFoundError as e:  # chưa huấn luyện / chưa chép mô hình vào backend/data
+                log.warning("%s: %s - lớp này sẽ trả status=error", name, e)
     if config.ENABLE_SCHEDULER:
         scheduler.start()
     log.info("MOCK_MODE=%s ENABLE_NLI=%s ENABLE_OCR=%s TAU_L3=%s", config.MOCK_MODE, config.ENABLE_NLI,

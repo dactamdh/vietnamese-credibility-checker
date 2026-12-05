@@ -5,6 +5,7 @@ Chọn qua query param: POST /api/v1/analyze?mock_scenario=refute
 """
 from urllib.parse import urlparse
 
+from .modules import language as _l2
 from .schemas import (CrossSourceResult, Evidence, ExtractedMetadata, FactcheckResult, InputType, LanguageResult,
                       Layers, LayerStatus, SourceResult, Stance)
 
@@ -41,9 +42,13 @@ def _source(is_url: bool, score: float = 0.9) -> SourceResult:
         f"Tên miền thuộc danh sách cơ quan báo chí uy tín {MOCK_NOTE}", f"Có tên tác giả và tòa soạn {MOCK_NOTE}"])
 
 
-def _language(is_url: bool, score: float = 0.85, sensational: bool = False) -> LanguageResult:
-    reasons = ([f"Tiêu đề có từ giật tít và nhiều dấu chấm than {MOCK_NOTE}"] if sensational else
-               [f"Văn phong trung tính, không phát hiện dấu hiệu giật tít hay kích động cảm xúc {MOCK_NOTE}"])
+def _language(is_url: bool, score: float = 0.92, sensational: bool = False) -> LanguageResult:
+    # Câu chữ sinh từ CÙNG hàm với mô hình thật (language._band -> scoring.l2_band), nên bản demo không thể nói khác
+    # bản chạy thật kể cả khi ngưỡng trong config đổi sau này. Mặc định 0,92 (P = 0,08) rơi vào mức "gần bài đáng tin".
+    reasons = [f"{_l2._band(1 - score)} {MOCK_NOTE}"]
+    if sensational:
+        reasons.append(f"Dấu hiệu trình bày cần lưu ý (không tính vào điểm): từ ngữ giật gân “sốc”; "
+                       f"nhiều dấu chấm than (4) {MOCK_NOTE}")
     return LanguageResult(status=S, score=score, reasons=reasons,
                           analyzed_scope="title_and_sapo" if is_url else "full_text")
 

@@ -43,6 +43,29 @@ const CAPS_VI = {
   "v4.1_refute_multi_source_cap": "Khóa ở mức THẤP vì có từ 2 nguồn báo chí độc lập bác bỏ",
 };
 
+// Thang /100 cho người dùng (backend vẫn tính 0–1). Ngưỡng PHẢI khớp LEVEL_HIGH/LEVEL_MEDIUM trong backend/config.py.
+const HIGH_AT = 75;
+const MEDIUM_AT = 45;
+const to100 = (x) => Math.round(x * 100);
+const levelOf100 = (v) => (v >= HIGH_AT ? "HIGH" : v >= MEDIUM_AT ? "MEDIUM" : "LOW");
+// Màu chữ theo mức (góp ý 03/12): đỏ = thấp, vàng = trung bình, xanh lá = cao. Dùng sắc vàng đậm để đủ tương phản trên nền trắng.
+const SCORE_TEXT = { HIGH: "text-emerald-600", MEDIUM: "text-amber-600", LOW: "text-red-600" };
+const SCORE_TEXT_SMALL = { HIGH: "text-emerald-700", MEDIUM: "text-amber-700", LOW: "text-red-700" };
+
+// Làm tròn một dãy số sao cho tổng đúng bằng `total` (phương pháp phần dư lớn nhất),
+// để các phần đóng góp hiển thị cộng lại khớp đúng điểm tổng.
+function roundToTotal(values, total) {
+  const floors = values.map(Math.floor);
+  let left = total - floors.reduce((a, b) => a + b, 0);
+  const order = values.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]);
+  for (const [, i] of order) {
+    if (left <= 0) break;
+    floors[i] += 1;
+    left -= 1;
+  }
+  return floors;
+}
+
 // Số thập phân kiểu Việt Nam: 0,63 thay vì 0.63
 const fmt = (x, digits = 2) =>
   x == null ? "—" : x.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -88,8 +111,8 @@ export default function App() {
   const words = countWords(text);
   const canSubmit = !loading && (inputType === "url" ? url.trim().length > 0 : words >= MIN_WORDS);
 
-  // Đổi giữa "Dán URL" và "Dán văn bản": xóa kết quả/lỗi cũ và hủy yêu cầu đang chạy (nếu có),
-  // để kết quả của URL không hiện dưới ô văn bản và ngược lại. Nội dung đã nhập ở mỗi ô vẫn được giữ.
+  // Đổi giữa "Dán URL" và "Dán văn bản": hủy yêu cầu đang chạy (nếu có), xóa kết quả/lỗi cũ VÀ xóa nội dung đã
+  // dán ở cả hai ô (chốt 05/12), để mỗi lần đổi chức năng là một lần kiểm tra mới, không sót URL/văn bản cũ.
   function switchTab(k) {
     if (k === inputType) return;
     inflight.current?.abort();
@@ -97,6 +120,8 @@ export default function App() {
     setLoading(false);
     setResult(null);
     setError("");
+    setUrl("");
+    setText("");
     setInputType(k);
     // Kịch bản giả lập không có nghĩa với loại đầu vào mới (vd "Chép nguyên văn" với URL) -> về "Tự động"
     if (!health?.mock_scenarios?.[scenario]?.ap_dung?.includes(k)) setScenario("auto");
@@ -241,8 +266,76 @@ export default function App() {
   );
 }
 
+function weightShares(o) {
+  // Tỉ trọng % của từng lớp trong điểm tổng (cộng lại đúng 100%); null khi không tính điểm tổng.
+  if (o.score === null) return {};
+  const keys = Object.keys(o.applied_weights);
+  const pct = roundToTotal(keys.map((k) => o.applied_weights[k] * 100), 100);
+  return Object.fromEntries(keys.map((k, i) => [k, pct[i]]));
+}
+
+function ScoreBar({ value }) {
+  // Thang 0–100 chia 3 vùng màu theo ngưỡng mức, có vạch chỉ vị trí điểm.
+  return (
+    <div className="mt-3 max-w-md" aria-hidden="true">
+      <div className="relative flex h-2 overflow-hidden rounded-full">
+        <div className="bg-red-200" style={{ width: `${MEDIUM_AT}%` }} />
+        <div className="bg-amber-200" style={{ width: `${HIGH_AT - MEDIUM_AT}%` }} />
+        <div className="flex-1 bg-emerald-200" />
+      </div>
+      <div className="relative h-3">
+        <div className="absolute -top-3 h-4 w-0.5 bg-stone-900" style={{ left: `calc(${value}% - 1px)` }} />
+      </div>
+      <div className="flex justify-between text-[11px] text-stone-500 tabular-nums">
+        <span>0 · Thấp</span>
+        <span>{MEDIUM_AT} · Trung bình</span>
+        <span>{HIGH_AT} · Cao</span>
+        <span>100</span>
+      </div>
+    </div>
+  );
+}
+
+function Breakdown({ r }) {
+  // "Cách tính điểm": mỗi lớp đóng góp bao nhiêu điểm (cộng lại đúng điểm trước khóa trần), rồi các luật khóa trần.
+  const o = r.overall;
+  const keys = Object.keys(r.layers).filter((k) => r.layers[k].status === "scored");
+  const shares = weightShares(o);
+  const raw100 = to100(o.score_raw);
+  const pts = roundToTotal(keys.map((k) => o.applied_weights[k] * r.layers[k].score * 100), raw100);
+  return (
+    <div className="mt-3 rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-700">
+      <div className="mb-1 font-semibold">Cách tính điểm</div>
+      <ul className="space-y-0.5 tabular-nums">
+        {keys.map((k, i) => (
+          <li key={k}>
+            {LAYER_SHORT[k]}: {to100(r.layers[k].score)}/100 × {shares[k]}% = <strong>{pts[i]} điểm</strong>
+          </li>
+        ))}
+        <li className="border-t border-stone-200 pt-0.5">Cộng: {raw100} điểm</li>
+        {o.caps_applied.map((c) => (
+          <li key={c} className="text-stone-600">
+            {CAPS_VI[c] || c}
+            {to100(o.score) < raw100 ? (
+              <>
+                {" "}→ còn <strong>{to100(o.score)} điểm</strong>
+              </>
+            ) : (
+              " (điểm đã nằm dưới mức khóa nên giữ nguyên)"
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-1 text-[11px] text-stone-500">
+        Lớp không có kết quả không được tính; tỉ trọng của các lớp còn lại được chia lại cho đủ 100%.
+      </div>
+    </div>
+  );
+}
+
 function Result({ r }) {
   const o = r.overall;
+  const shares = weightShares(o);
   const m = r.extracted_metadata || {};
   const meta = [m.title, m.domain, m.publish_date].filter(Boolean);
   return (
@@ -259,7 +352,12 @@ function Result({ r }) {
           <span className={`rounded-full px-3 py-1 text-sm font-semibold ${LEVEL_STYLE[o.trust_level]}`}>
             {o.trust_label_vi}
           </span>
-          {o.score !== null && <span className="text-3xl font-semibold tabular-nums">{fmt(o.score)}</span>}
+          {o.score !== null && (
+            <span className={`text-3xl font-semibold tabular-nums ${SCORE_TEXT[o.trust_level]}`}>
+              {to100(o.score)}
+              <span className="text-base font-normal text-stone-500">/100</span>
+            </span>
+          )}
           {o.content_unverified && (
             <span className="rounded-full border border-amber-400 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
               {o.unverified_badge_vi}
@@ -271,18 +369,26 @@ function Result({ r }) {
             </span>
           )}
         </div>
+        {o.score !== null && <ScoreBar value={to100(o.score)} />}
         <p className="mt-3 text-sm leading-relaxed text-stone-700">{o.summary_explanation}</p>
+        {o.score !== null && <Breakdown r={r} />}
         {meta.length > 0 && <p className="mt-3 text-xs text-stone-500">{meta.join(" · ")}</p>}
         <details className="mt-3 text-xs text-stone-500">
           <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
           <div className="mt-2 space-y-1 tabular-nums">
-            <div>
-              Trọng số áp dụng:{" "}
-              {Object.entries(o.applied_weights)
-                .map(([k, v]) => `${LAYER_SHORT[k]} ${fmt(v, 3)}`)
-                .join(" · ")}
-            </div>
-            <div>Điểm trước khi khóa trần: {fmt(o.score_raw, 3)}</div>
+            {o.score === null ? (
+              <div>Không tính điểm tổng vì chưa đủ bằng chứng (không lớp nào ngoài Cách trình bày có kết quả).</div>
+            ) : (
+              <>
+                <div>
+                  Trọng số áp dụng:{" "}
+                  {Object.entries(o.applied_weights)
+                    .map(([k, v]) => `${LAYER_SHORT[k]} ${fmt(v, 3)}`)
+                    .join(" · ")}
+                </div>
+                <div>Điểm trước khi khóa trần (thang 0–1): {fmt(o.score_raw, 3)}</div>
+              </>
+            )}
             <div>
               Luật khóa trần đã áp dụng:{" "}
               {o.caps_applied.length ? o.caps_applied.map((c) => CAPS_VI[c] || c).join("; ") : "không"}
@@ -297,14 +403,14 @@ function Result({ r }) {
 
       <div className="grid gap-3 sm:grid-cols-2">
         {Object.entries(r.layers).map(([k, layer]) => (
-          <LayerCard key={k} name={LAYER_NAME[k]} note={LAYER_NOTE[k]} layer={layer} weight={o.score !== null ? o.applied_weights[k] : null} />
+          <LayerCard key={k} name={LAYER_NAME[k]} note={LAYER_NOTE[k]} layer={layer} share={shares[k]} />
         ))}
       </div>
     </section>
   );
 }
 
-function LayerCard({ name, note, layer, weight }) {
+function LayerCard({ name, note, layer, share }) {
   const active = layer.status === "scored";
   return (
     <div className={`rounded-xl border bg-white p-4 shadow-sm ${active ? "border-stone-200" : "border-dashed border-stone-300"}`}>
@@ -314,8 +420,16 @@ function LayerCard({ name, note, layer, weight }) {
       </div>
       {note && <p className="text-[11px] text-stone-500">{note}</p>}
       <div className="mt-1 flex items-baseline gap-2">
-        <span className="text-xl font-semibold tabular-nums">{active ? fmt(layer.score) : "—"}</span>
-        {active && weight != null && <span className="text-xs text-stone-500">trọng số {fmt(weight, 3)}</span>}
+        {active ? (
+          <span className={`text-xl font-semibold tabular-nums ${SCORE_TEXT_SMALL[levelOf100(to100(layer.score))]}`}>
+            {to100(layer.score)}
+            <span className="text-xs font-normal text-stone-500">/100</span>
+          </span>
+        ) : (
+          <span className="text-xl font-semibold text-stone-400">—</span>
+        )}
+        {active && share != null && <span className="text-xs text-stone-500">chiếm {share}% điểm tổng</span>}
+        {!active && <span className="text-xs text-stone-500">không tính vào điểm tổng</span>}
       </div>
       {layer.provenance_matched && (
         <p className="mt-1 text-xs text-sky-800">
