@@ -9,9 +9,10 @@ S, NA, NM = LayerStatus.scored, LayerStatus.not_applicable, LayerStatus.no_match
 CFG = ScoringConfig(tau_l3=0.85)
 
 
-def L(src=None, lang=None, fc=None, cs=None):
+def L(src=None, lang=None, fc=None, cs=None, group=None, lock=None):
     return Layers(
-        source=SourceResult(status=S, score=src) if src is not None else SourceResult(status=NA),
+        source=(SourceResult(status=S, score=src, domain_group=group, source_lock_reason=lock) if src is not None
+                else SourceResult(status=NA)),
         language=LanguageResult(status=S, score=lang) if lang is not None else LanguageResult(status=NM),
         factcheck=fc or FactcheckResult(status=NM),
         crosssource=cs or CrossSourceResult(status=NM),
@@ -22,7 +23,7 @@ def test_spec_example_weights():
     """Ví dụ trong mục 5 v4: chỉ L1 + L2 -> trọng số 0.556 / 0.444, khóa trần TRUNG BÌNH."""
     o = combine(L(src=1.0, lang=1.0), CFG)
     assert o.applied_weights == {"source": 0.556, "language": 0.444, "factcheck": 0.0, "crosssource": 0.0}
-    assert o.score == 0.74 and o.trust_level == TrustLevel.MEDIUM and o.content_unverified
+    assert o.score == 0.69 and o.score_100 == 69 and o.trust_level == TrustLevel.MEDIUM and o.content_unverified
     assert o.caps_applied == ["unverified_cap"]
 
 
@@ -68,16 +69,20 @@ def test_refute_url_case_v4_stays_medium():
     assert o.contradiction_banner and not o.content_unverified
 
 
-def test_refute_text_case_is_low():
+def test_refute_text_case_medium_until_rule_b():
+    """Đổi ngưỡng 70/40 (06/12): văn bản bị 2 báo bác bỏ nhưng viết gọn gàng = 0,422, trước là THẤP (mốc 45), nay là
+    TRUNG BÌNH kèm banner đỏ. Ghi lại có chủ đích: luật (b) REFUTE_MULTI_SOURCE_CAP quyết khi làm lại Lớp 4."""
     o = combine(L(lang=0.95, cs=refute_cs()), CFG)
-    assert o.score == pytest.approx(0.422, abs=1e-3) and o.trust_level == TrustLevel.LOW
+    assert o.score == pytest.approx(0.422, abs=1e-3) and o.trust_level == TrustLevel.MEDIUM and o.contradiction_banner
+    o = combine(L(lang=0.95, cs=refute_cs()), ScoringConfig(tau_l3=0.85, refute_multi_source_cap=0.39))
+    assert o.score == 0.39 and o.trust_level == TrustLevel.LOW
 
 
 def test_v41_knobs():
     base = dict(src=1.0, lang=0.95)
-    o = combine(L(**base, cs=refute_cs(2)), ScoringConfig(tau_l3=0.85, refute_multi_source_cap=0.44))
-    assert o.score == 0.44 and o.trust_level == TrustLevel.LOW
-    o = combine(L(**base, cs=refute_cs(1)), ScoringConfig(tau_l3=0.85, refute_multi_source_cap=0.44))
+    o = combine(L(**base, cs=refute_cs(2)), ScoringConfig(tau_l3=0.85, refute_multi_source_cap=0.39))
+    assert o.score == 0.39 and o.trust_level == TrustLevel.LOW
+    o = combine(L(**base, cs=refute_cs(1)), ScoringConfig(tau_l3=0.85, refute_multi_source_cap=0.39))
     assert o.trust_level == TrustLevel.MEDIUM          # 1 nguồn REFUTE chưa đủ cho luật (b)
     cs = CrossSourceResult(status=S, score=0.8, independent_sources_count=4, supporting_sources_count=3,
                            refuting_sources_count=1)
@@ -92,17 +97,21 @@ def test_sensitivity_weights_do_not_need_to_sum_to_one():
     assert o.score == pytest.approx((0.35 + 0.1 + 0.125) / 0.8, abs=1e-3)
 
 
-def test_level_matches_rounded_score():
-    cs = CrossSourceResult(status=S, score=0.7496, supporting_sources_count=2)
-    o = combine(L(lang=0.7496, cs=cs), CFG)
-    assert o.score == 0.75 and o.trust_level == TrustLevel.HIGH
+@pytest.mark.parametrize("x,pts,level", [(0.695, 70, TrustLevel.HIGH), (0.6944, 69, TrustLevel.MEDIUM),
+                                         (0.395, 40, TrustLevel.MEDIUM), (0.3944, 39, TrustLevel.LOW)])
+def test_level_follows_displayed_points(x, pts, level):
+    """Mức xếp theo điểm nguyên /100 mà giao diện hiển thị: không bao giờ có '70 điểm' mà nhãn TRUNG BÌNH."""
+    cs = CrossSourceResult(status=S, score=x, supporting_sources_count=2)
+    o = combine(L(lang=x, cs=cs), CFG)
+    assert o.score_100 == pts and o.trust_level == level
+    assert o.level_thresholds == {"high": 70, "medium": 40}
 
 
 def test_block_high_on_by_default():
     cs = CrossSourceResult(status=S, score=0.8, independent_sources_count=4, supporting_sources_count=3,
                            refuting_sources_count=1)
     o = combine(L(src=1.0, lang=1.0, cs=cs), ScoringConfig(tau_l3=0.85))
-    assert o.trust_level == TrustLevel.MEDIUM and o.score == 0.74 and o.contradiction_banner
+    assert o.trust_level == TrustLevel.MEDIUM and o.score == 0.69 and o.contradiction_banner
 
 
 def test_insufficient_message_reflects_status():
@@ -141,6 +150,35 @@ def test_l2_band_boundaries():
 
 def test_unverified_neutral_wording_uses_same_boundary():
     """Điểm Lớp 2 đúng 0,70: thẻ Lớp 2 cảnh báo, nên câu tổng KHÔNG được khen 'cách trình bày trung tính'."""
-    edge = combine(L(src=0.9, lang=0.7), CFG).summary_explanation
-    above = combine(L(src=0.9, lang=0.7001), CFG).summary_explanation
+    edge = combine(L(src=0.9, lang=0.7, group="A"), CFG).summary_explanation
+    above = combine(L(src=0.9, lang=0.7001, group="A"), CFG).summary_explanation
     assert "trung tính" not in edge and "trung tính" in above
+
+
+def test_authoritative_wording_only_for_group_a():
+    """Tên miền lạ có tác giả, ngày đăng, tuổi lâu năm có thể chạm 0,70 theo rubric Lớp 1 nhưng không được gọi là
+    'có thẩm quyền' (trước 06/12 câu này dựa vào src.score >= 0.7)."""
+    assert "thẩm quyền" not in combine(L(src=0.7, lang=0.95, group="unknown"), CFG).summary_explanation
+    assert "thẩm quyền" in combine(L(src=0.85, lang=0.95, group="A"), CFG).summary_explanation
+
+
+def test_cap_invariants_checked_at_startup():
+    ScoringConfig(level_high=0.75, level_medium=0.45)                      # trần 0,69 / 0,39 vẫn hợp lệ
+    with pytest.raises(ValueError, match="CAO"):
+        ScoringConfig(unverified_cap=0.70)                                 # tin chưa đối chiếu sẽ lên được CAO
+    with pytest.raises(ValueError, match="refute_multi_source_cap"):
+        ScoringConfig(refute_multi_source_cap=0.44)                        # 44 >= 40: không còn là 'khóa ở THẤP'
+    with pytest.raises(ValueError, match="source_lock_cap"):
+        ScoringConfig(level_medium=0.30, level_high=0.70)
+
+
+@pytest.mark.parametrize("reason,word", [("impersonation", "giả dạng"), ("warned_domain", "nhóm D"),
+                                         ("ip_address", "địa chỉ IP")])
+def test_source_lock_caps_at_low(reason, word):
+    """Lớp 1 = 10, Lớp 2 = 95: không khóa thì ra 48 (TRUNG BÌNH); khóa nguồn thì tối đa 39 (THẤP)."""
+    o = combine(L(src=0.1, lang=0.95, lock=reason), CFG)
+    assert o.score == 0.39 and o.trust_level == TrustLevel.LOW and o.source_lock_triggered
+    assert "source_lock" in o.caps_applied and word in o.summary_explanation
+    assert "không vượt quá TRUNG BÌNH" not in o.summary_explanation        # không nói 2 câu mâu thuẫn
+    off = combine(L(src=0.1, lang=0.95, lock=reason), ScoringConfig(tau_l3=0.85, source_lock=False))
+    assert off.score_100 == 48 and off.trust_level == TrustLevel.MEDIUM and not off.source_lock_triggered

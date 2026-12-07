@@ -4,19 +4,19 @@ Hệ thống hỗ trợ đánh giá độ tin cậy thông tin tiếng Việt: 3
 (Nguồn, Ngôn ngữ, Kiểm chứng, Đối chiếu chéo), trả về điểm + bằng chứng, không phán quyết thật/giả.
 Thiết kế: tài liệu chốt v4.
 
-## Trạng thái (Tuần 2, cập nhật 05/12/2026)
+## Trạng thái (Tuần 2, cập nhật 06/12/2026)
 
 | Thành phần | Trạng thái |
 |---|---|
 | `schemas.py` (hợp đồng JSON mục 5) | Xong |
-| `scoring.py` (trọng số động, Override L3, trần TRUNG BÌNH, banner L4; `REFUTE_BLOCK_HIGH=1` bật sẵn, `MULTI_SOURCE_CAP` chờ Dev) | Xong, có test |
+| `scoring.py` (trọng số động, ngưỡng 70/40, Override L3, khóa nguồn L1, trần TRUNG BÌNH, banner L4; `REFUTE_BLOCK_HIGH=1` bật sẵn, `MULTI_SOURCE_CAP` chờ Dev) | Xong, có test |
 | `utils/text_norm.py` (NFC, dấu thanh cũ/mới, ranh giới từ, đ→d, alias `;` `\|`, chuẩn hóa số) | Xong, có test |
 | `modules/stance.py` Bậc 1 (luật đầu tiêu đề) | Xong, có test |
 | `rss/` (find_rss, collector, backup_db): thu tin có điều kiện, robots.txt, chống trùng, báo cáo chất lượng | Xong, có test; đang thu thật |
-| `modules/language.py` + `train_l2.py` (Lớp 2: TF-IDF + LR hiệu chuẩn trên ReINTEL) | Đã chạy thật: AUC 0,865 (20% bài mới nhất); chờ [2c] dấu hiệu trình bày và [5] tin RSS |
-| `modules/source.py` (Lớp 1: tải trang, tên miền, WHOIS) | Khung; Tuần 2, điểm rubric chờ GVHD |
+| `modules/language.py` + `train_l2.py` (Lớp 2: TF-IDF + LR hiệu chuẩn trên ReINTEL) | Đã chạy thật: AUC 0,865 (20% bài mới nhất); [2c] đã chốt 05/12 (không đưa dấu hiệu trình bày vào mô hình); chờ [5] tin RSS |
+| `modules/source.py` + `utils/domain_check.py`, `page_extract.py`, `rdap.py` (Lớp 1: tải trang an toàn, tiêu đề/sapo/tác giả/ngày, nhóm tên miền A/B/D, phát hiện giả dạng, tuổi tên miền qua RDAP) | Xong, có test; rubric dự thảo, chờ chạy thử 30 URL |
 | `modules/factcheck.py`, `crosssource.py` (Lớp 3, 4) | Khung + mô tả việc cần làm (Tuần 3–4) |
-| Frontend React (Vite + Tailwind) | Chạy được với dữ liệu mock |
+| Frontend React (Vite + Tailwind) | Chạy được với mock và chế độ thật (Lớp 1 + 2) |
 
 `MOCK_MODE=1` (mặc định): API trả kịch bản giả lập để dựng giao diện. `MOCK_MODE=0`: gọi các lớp thật; lớp nào
 chưa cài trả `status="error"` và bị loại khỏi gộp điểm, request không bị hỏng.
@@ -63,6 +63,19 @@ python -m backend.rss.collector --summary --days 3
 python -m backend.rss.backup_db
 ```
 
+## Lớp 1: chạy thử nhiều URL (06/12)
+
+```powershell
+pip install -r backend\requirements.txt          # có thêm trafilatura
+python -m backend.check_urls https://tuoitre.vn/... https://vnexpres.net/abc
+python -m backend.check_urls --file backend\data\urls_thu.txt --save backend\data\ketqua_url.txt
+```
+Mỗi link chạy đúng luồng của API (Lớp 1 + Lớp 2 thật) và in: nhóm tên miền, tiêu đề, sapo lấy từ đâu, tác giả, ngày,
+điểm từng lớp, điểm tổng; cuối cùng là bảng tổng kết (tỉ lệ tải được, nguồn sapo, có tác giả/ngày, số link bị khóa nguồn).
+Lần chạy đầu tải danh sách máy chủ RDAP của IANA và lưu tuổi tên miền vào `backend/data/rdap_cache.json` (30 ngày),
+nên chạy trước danh sách link demo. Không có mạng: thêm `--no-rdap` (hoặc `ENABLE_RDAP=0` trong `.env`).
+Danh sách tên miền: `backend/data/domains.csv` (A/B/D; nhóm D bắt buộc có căn cứ ở cột `basis`, `source_ref`).
+
 ## Lớp 2: huấn luyện mô hình cách trình bày (Tuần 2)
 
 ```powershell
@@ -91,17 +104,18 @@ python -m backend.modules.language --file backend\data\l2_cau_thu.txt   # 6 câu
   vẫn trả evidence bài gốc; với văn bản thuần kết quả là CHƯA ĐỦ BẰNG CHỨNG kèm câu giải thích riêng (Phương án A).
   Lớp 1 KHÔNG chấm tên miền bài gốc (giữ đo ablation sạch; cosine cao không chứng minh văn bản chưa bị sửa).
 - Đầu vào văn bản tối thiểu 5 từ (tít báo, tin 1 dòng vẫn kiểm tra được). Dưới 15 từ, Lớp 2 'không áp dụng'
-  (ngưỡng 15 tạm, chốt Tuần 2 bằng AUC nhóm bài ngắn của ReINTEL); Lớp 3/4 vẫn chạy.
+  (chốt 05/12 bằng AUC nhóm bài ngắn của ReINTEL); Lớp 3/4 vẫn chạy.
 - URL mạng xã hội đóng (facebook.com, tiktok.com, zalo.me...) bị từ chối ngay ở request, kèm hướng dẫn dán văn bản.
 - `key_entities` rỗng → không bao giờ kích hoạt Override.
 - `TAU_L3` để trống → Override tắt (mock dùng 0.85 để minh họa).
-- Mức được xếp theo điểm đã làm tròn 3 chữ số để số hiển thị và mức luôn khớp.
+- Mức được xếp theo điểm nguyên /100 (`overall.score_100`, làm tròn nửa lên từ điểm 3 chữ số), đúng con số giao diện
+  hiển thị; ngưỡng trả kèm trong `overall.level_thresholds`, giao diện không giữ bản sao ngưỡng nào.
 - Ngữ nghĩa đếm nguồn ở Lớp 4: `independent_sources_count` = số cụm nguồn báo khác nhau tìm thấy (gồm cả bài gốc
   provenance), `is_independent_source` của evidence = có được tính vào con số đó; "xác nhận" chỉ nằm ở
   `supporting_sources_count` (không bao giờ gồm bài provenance).
 - Luật v4.1 cho Lớp 4 REFUTE (chỉ luật rời rạc, không dùng hệ số trừ liên tục):
   - `REFUTE_BLOCK_HIGH=1` bật sẵn từ 01/12, chốt trước khi đo (chi phí sai lầm bất đối xứng).
-  - `REFUTE_MULTI_SOURCE_CAP=0.44` chỉ bật nếu trên Dev 40 cặp có <= 1 REFUTE sai và rule_v1 không có mẫu bắt sai
+  - `REFUTE_MULTI_SOURCE_CAP=0.39` (phải dưới ngưỡng TRUNG BÌNH 0,40) chỉ bật nếu trên Dev 40 cặp có <= 1 REFUTE sai và rule_v1 không có mẫu bắt sai
     mang tính hệ thống; báo cáo Precision(REFUTE) kèm KTC 95% trên Test 80 cặp.
   - Quyết định ghi thành mục v4.1 và commit trước tag `v1.0-eval-freeze`.
 - Provenance (Tuần 4): căn chỉnh token `utils.text_norm.align_reference` (title + sapo vs đầu vào) thay cho cosine;
@@ -125,6 +139,12 @@ python -m backend.modules.language --file backend\data\l2_cau_thu.txt   # 6 câu
 | 05/12 | Diễn giải điểm Lớp 2 theo 3 dải P (< 0,10 / 0,10–0,30 / ≥ 0,30) lấy từ bảng tin cậy; dấu hiệu trình bày ghi "không tính vào điểm"; câu "có báo xác nhận nhưng…" và câu "cách trình bày trung tính" dùng chung `scoring.l2_band()` (thẻ Lớp 2, giả lập, giải thích tổng), không gọi là "giật tít" | Mô hình chữ thường hóa, bỏ emoji nên không thấy kiểu chữ; điểm 82 (P = 0,18) là mức quanh nền ReINTEL, không phải "gần đáng tin" |
 | 05/12 | Dấu hiệu trình bày KHÔNG đưa vào mô hình (giữ dạng giải thích) theo tiêu chí đặt trước: [2c] cho AUC 0,867 -> 0,881, chênh +0,014 (CI -0,004 đến +0,032, chứa 0) | '!' (gấp 3,9) và emoji (gấp 1,9) có gắn nhãn nhưng trùng thông tin với từ ngữ khẩu ngữ mô hình đã thấy; IN HOA chỉ gấp 1,3; không đổi tiêu chí sau khi đã xem số |
 | 05/12 | Bỏ "khẩn cấp" khỏi từ giật gân; "sốc" không tính khi là thuật ngữ y khoa (sốc phản vệ, sốc nhiệt...) | [2c]: "khẩn cấp" 72 bài, chỉ 8% nhãn 1 (nền 16%), là từ văn bản công vụ; gắn cờ "giật gân" cho nó là sai nghĩa |
+| 06/12 | Ngưỡng 70/40 theo khung GVHD đề xuất (buổi họp 06/12); trần "chưa đối chiếu nội dung" = `LEVEL_HIGH − 0,01` (0,69), trần khóa ở THẤP = `LEVEL_MEDIUM − 0,01` (0,39), đều tính từ ngưỡng và kiểm bất biến khi khởi động; xếp mức theo điểm nguyên /100; điểm từng thẻ lớp tô màu theo mức riêng của lớp (`band`) | Đổi ngưỡng mà quên trần thì tin chưa đối chiếu lên được CAO; chạy thử với ngưỡng mới: văn bản bị 2 báo bác bỏ (0,422) chuyển từ THẤP sang TRUNG BÌNH khi luật (b) còn tắt, quyết luật (b) khi làm lại Lớp 4; thẻ Lớp 2 được 70 điểm không còn hiện xanh cạnh câu cảnh báo |
+| 06/12 | Lớp 1 v1, rubric dự thảo: A 75 · B 60 · chưa phân loại 50; +5 tác giả, +5 ngày đăng; chỉ với tên miền chưa phân loại: tuổi tên miền qua RDAP (< 6 tháng −15, > 2 năm +5, không tra được 0), đuôi giá rẻ −5; http chỉ ghi chú. Không dùng python-whois | IANA không ghi WHOIS/RDAP cho .vn; timeout của python-whois không áp cho bước hỏi IANA; RDAP là nguồn chính thức cho gTLD từ 28/01/2025. Tác giả dễ giả nên chỉ +5. HTTPS không cộng điểm (58% trang lừa đảo đã dùng HTTPS từ 2019) |
+| 06/12 | Lớp 1 chỉ CỘNG điểm khi tải được bài (kể cả bài "không tồn tại" trả HTTP 200: chuyển về trang chủ hoặc trang "không tìm thấy"); tên miền bị cảnh báo / giả dạng vẫn bị chấm thấp dù không tải được | Link bịa trên tên miền báo thật không được hưởng 75 điểm nhóm A |
+| 06/12 | Luật khóa nguồn (`SOURCE_LOCK=1`, chờ nhóm chốt): tên miền nhóm D có căn cứ, giả dạng rõ báo nhóm A (lệch 1–2 ký tự, khác đuôi ngoài .vn, tên báo ở tên miền con, tên báo + phần chung chung, ký tự giả Latin) hoặc link dạng địa chỉ IP → Lớp 1 = 10, tổng tối đa 0,39 (THẤP). "Chứa tên báo" khác chỉ cảnh báo (25 điểm, không khóa) | Chỉ có Lớp 1 + 2 thì tên miền giả (Lớp 1 = 10) viết chuyên nghiệp (Lớp 2 = 90–95) vẫn ra 46–48 TRUNG BÌNH. Chạy thử luật lệch ký tự: bắt sót dantri-vn.com, báo nhầm vtv.vn và tuoitrethudo.vn, nên so khớp danh sách trước và tách cờ mạnh/yếu |
+| 06/12 | Giữ luật CẮT trần 0,69 khi chưa đối chiếu nội dung, không nén dải 40–100 về 40–69 | Nén phạt cả bài chưa chạm trần (60 → 50, 69 → 54) và khó giải thích; cắt giữ nguyên mọi điểm dưới 69, phần phân biệt nguồn nằm ở thẻ Lớp 1 và dòng Cách tính điểm (vd Tuổi Trẻ cộng 90, trang lạ cộng 76, cùng dừng ở 69) |
+| 06/12 | Sapo cho Lớp 2: thẻ sapo trên trang → og/meta description (≥ 10 từ, khác tiêu đề, ≥ 20% cặp âm tiết có trong tiêu đề + thân bài) → đoạn mở đầu; bỏ tiền tố "TTO - ", "(Dân trí) - " | trafilatura đã đọc og:description nhưng không đưa sapo trên trang vào thân bài; trang lạ có thể chỉ có khẩu hiệu chung cả site; tiền tố tòa soạn không phải cách viết |
 
 ## Dữ liệu không đưa lên GitHub
 

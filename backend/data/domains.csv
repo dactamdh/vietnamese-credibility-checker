@@ -1,1 +1,31 @@
-domain,category,basis,source_ref,added_at
+﻿domain,name,category,basis,source_ref,added_at
+"# Nhóm A: cơ quan báo chí, đài quốc gia, cổng thông tin nhà nước. B: trang tin tổng hợp / tổ chức có danh tính rõ. D: bị cơ quan chức năng cảnh báo hoặc đã xác định giả dạng (BẮT BUỘC có basis và source_ref)",,,,,
+# source_ref của nhóm A: điền số giấy phép hoạt động báo chí hoặc link văn bản làm căn cứ (đang để trống: cần nhóm bổ sung),,,,,
+vnexpress.net,Báo VnExpress,A,Cơ quan báo chí,,2026-12-06
+tuoitre.vn,Báo Tuổi Trẻ,A,Cơ quan báo chí,,2026-12-06
+thanhnien.vn,Báo Thanh Niên,A,Cơ quan báo chí,,2026-12-06
+dantri.com.vn,Báo Dân trí,A,Cơ quan báo chí,,2026-12-06
+vietnamplus.vn,Báo điện tử VietnamPlus (TTXVN),A,Cơ quan báo chí,,2026-12-06
+nhandan.vn,Báo Nhân Dân,A,Cơ quan báo chí,,2026-12-06
+vov.vn,Đài Tiếng nói Việt Nam (VOV),A,Đài phát thanh quốc gia,,2026-12-06
+tienphong.vn,Báo Tiền Phong,A,Cơ quan báo chí,,2026-12-06
+vietnamnet.vn,Báo VietNamNet,A,Cơ quan báo chí,,2026-12-06
+baochinhphu.vn,Báo Điện tử Chính phủ,A,Cơ quan báo chí,,2026-12-06
+suckhoedoisong.vn,Báo Sức khỏe & Đời sống,A,Cơ quan báo chí,,2026-12-06
+vtv.vn,Đài Truyền hình Việt Nam (VTV),A,Đài truyền hình quốc gia,,2026-12-06
+vtcnews.vn,Báo điện tử VTC News,A,Cơ quan báo chí (tên miền chính từ 25/02/2024),,2026-12-06
+vtc.vn,Báo điện tử VTC News (tên miền cũ),A,Cơ quan báo chí; tự chuyển hướng sang vtcnews.vn từ 25/02/2024,,2026-12-06
+laodong.vn,Báo Lao Động,A,Cơ quan báo chí,,2026-12-06
+nld.com.vn,Báo Người Lao Động,A,Cơ quan báo chí,,2026-12-06
+qdnd.vn,Báo Quân đội nhân dân,A,Cơ quan báo chí,,2026-12-06
+cand.com.vn,Báo Công an nhân dân,A,Cơ quan báo chí,,2026-12-06
+plo.vn,Báo Pháp Luật TP.HCM,A,Cơ quan báo chí,,2026-12-06
+tuoitrethudo.vn,Báo Tuổi trẻ Thủ đô,A,Cơ quan báo chí,,2026-12-06
+znews.vn,Báo điện tử Tri thức - Znews,A,Cơ quan báo chí,,2026-12-06
+baotintuc.vn,Báo Tin tức (TTXVN),A,Cơ quan báo chí,,2026-12-06
+sggp.org.vn,Báo Sài Gòn Giải Phóng,A,Cơ quan báo chí,,2026-12-06
+hanoimoi.vn,Báo Hà Nội Mới,A,Cơ quan báo chí,,2026-12-06
+giaoducthoidai.vn,Báo Giáo dục và Thời đại,A,Cơ quan báo chí,,2026-12-06
+chinhphu.vn,Cổng Thông tin điện tử Chính phủ,A,Cổng thông tin chính thức,,2026-12-06
+*.gov.vn,Cơ quan nhà nước (tên miền .gov.vn),A,"Tên miền dưới .gov.vn chỉ cấp cho cơ quan, tổ chức quản lý nhà nước",Quy định quản lý tài nguyên Internet (02/VBHN-BTTTT),2026-12-06
+baomoi.com,Báo Mới,B,"Trang tin tổng hợp: đăng lại tin từ các báo, không phải cơ quan báo chí",,2026-12-06

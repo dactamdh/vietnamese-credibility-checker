@@ -5,11 +5,16 @@ Thứ tự áp dụng:
   1. Chỉ có Lớp 2 (hoặc không có lớp nào) -> CHƯA ĐỦ BẰNG CHỨNG, score = null.
   2. Score_raw = Σ w'_i × s_i.
   3. Ưu tiên 1 - Override cứng CHỈ Lớp 3: verdict 'SAI' AND cosine >= tau_L3 AND key_entities_matched -> min(score, 0.25).
-  4. Ưu tiên 3 - Lớp 3 và Lớp 4 đều không 'scored' -> min(score, 0.74) + content_unverified.
+     Ưu tiên 1b - Khóa nguồn (06/12): Lớp 1 báo tên miền nhóm D / giả dạng rõ / địa chỉ IP -> min(score, 0.39).
+  4. Ưu tiên 3 - Lớp 3 và Lớp 4 đều không 'scored' -> min(score, 0.69) + content_unverified.
   5. Lớp 4 có REFUTE -> contradiction_banner; luật v4.1: REFUTE_BLOCK_HIGH (bật sẵn) và
      REFUTE_MULTI_SOURCE_CAP (tắt, chờ Dev) chạy ở đây.
-  6. Phân mức theo điểm đã làm tròn 3 chữ số (để số hiển thị và mức luôn khớp nhau).
+  6. Làm tròn 3 chữ số (khử sai số số thực) rồi quy ra điểm nguyên /100 (score_100, làm tròn nửa lên). MỨC xếp theo
+     score_100, tức đúng con số giao diện hiển thị: không thể có "70 điểm" mà nhãn TRUNG BÌNH.
+Các mức trần (0.25 / 0.39 / 0.69) đều lấy từ config, 0.39 và 0.69 tính từ ngưỡng nên đổi ngưỡng không làm lệch luật.
 """
+from decimal import ROUND_HALF_UP, Decimal
+
 from . import config
 from .config import ScoringConfig
 from .schemas import Layers, LayerStatus, Overall, TrustLevel
@@ -25,12 +30,23 @@ UNVERIFIED_BADGE_VI = "Chưa đối chiếu được nội dung"
 FALSE_VERDICTS = {"SAI"}
 
 
+def points(x: float) -> int:
+    """Điểm 0-1 -> điểm nguyên /100, làm tròn nửa lên (0,695 -> 70). Đi qua chuỗi để 0,695 không bị đọc thành 69,4999..."""
+    return int((Decimal(str(x)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 def level_of(score: float, cfg: ScoringConfig) -> TrustLevel:
-    if score >= cfg.level_high:
+    p = points(score)
+    if p >= points(cfg.level_high):
         return TrustLevel.HIGH
-    if score >= cfg.level_medium:
+    if p >= points(cfg.level_medium):
         return TrustLevel.MEDIUM
     return TrustLevel.LOW
+
+
+def thresholds(cfg: ScoringConfig) -> dict[str, int]:
+    """Ngưỡng theo điểm /100, trả kèm mỗi kết quả để giao diện không phải tự giữ một bản sao của ngưỡng."""
+    return {"high": points(cfg.level_high), "medium": points(cfg.level_medium)}
 
 
 def _override(layers: Layers, cfg: ScoringConfig) -> bool:
@@ -52,7 +68,7 @@ def combine(layers: Layers, cfg: ScoringConfig | None = None) -> Overall:
         return Overall(
             score=None, score_raw=None, trust_level=TrustLevel.INSUFFICIENT_EVIDENCE,
             trust_label_vi=LABEL_VI[TrustLevel.INSUFFICIENT_EVIDENCE], applied_weights=applied,
-            summary_explanation=msg,
+            level_thresholds=thresholds(cfg), summary_explanation=msg,
         )
 
     raw = sum(cfg.weights[k] * getattr(layers, k).score for k in avail) / wsum
@@ -62,6 +78,12 @@ def combine(layers: Layers, cfg: ScoringConfig | None = None) -> Overall:
     if override:
         score = min(score, cfg.override_cap)
         caps.append("override_L3")
+
+    src = layers.source
+    lock = cfg.source_lock and src.status == LayerStatus.scored and src.source_lock_reason is not None
+    if lock:
+        score = min(score, cfg.source_lock_cap)
+        caps.append("source_lock")
 
     unverified = layers.factcheck.status != LayerStatus.scored and layers.crosssource.status != LayerStatus.scored
     if unverified and score > cfg.unverified_cap:
@@ -82,10 +104,12 @@ def combine(layers: Layers, cfg: ScoringConfig | None = None) -> Overall:
     score = round(score, 3)
     level = level_of(score, cfg)
     return Overall(
-        score=score, score_raw=round(raw, 3), trust_level=level, trust_label_vi=LABEL_VI[level],
+        score=score, score_100=points(score), score_raw=round(raw, 3), trust_level=level, trust_label_vi=LABEL_VI[level],
+        level_thresholds=thresholds(cfg),
         content_unverified=unverified, unverified_badge_vi=UNVERIFIED_BADGE_VI if unverified else None,
-        override_triggered=override, contradiction_banner=contradiction, applied_weights=applied, caps_applied=caps,
-        summary_explanation=_explain(layers, level, override, unverified, contradiction),
+        override_triggered=override, source_lock_triggered=lock, contradiction_banner=contradiction,
+        applied_weights=applied, caps_applied=caps,
+        summary_explanation=_explain(layers, level, override, unverified, contradiction, lock),
     )
 
 
@@ -114,6 +138,11 @@ def _insufficient_message(layers: Layers, avail: list[str]) -> str:
                 "nguồn báo chí độc lập thứ 2 hoặc dữ liệu kiểm chứng để đối chiếu chéo. Hãy mở bài gốc bên dưới để "
                 "kiểm tra nội dung có bị chỉnh sửa câu chữ, con số hay không.")
     if not avail:
+        # 06/12: không tải được trang (404, tên miền không phân giải...) thì nói đúng lý do, không gộp thành "đang lỗi"
+        fetch_fail = next((r for r in layers.source.reasons if r.startswith("Không tải được trang")), None)
+        if fetch_fail:
+            return (f"{fetch_fail.rstrip('.')}. Hệ thống chưa đánh giá được bài viết này và không cộng điểm nguồn cho "
+                    "trang không tải được; hãy kiểm tra lại đường link, hoặc dán nội dung bài vào ô 'Dán văn bản'.")
         broken = [LAYER_VI[k] for k in LAYER_KEYS if status[k] == LayerStatus.error]
         if broken:
             return ("Chưa phân tích được lớp nào cho đầu vào này: " + ", ".join(broken) + " đang lỗi hoặc chưa được "
@@ -129,16 +158,27 @@ def _insufficient_message(layers: Layers, avail: list[str]) -> str:
     src = ("đầu vào là văn bản nên không có nguồn đăng tải để đánh giá" if status["source"] == LayerStatus.not_applicable
            else "chưa đánh giá được nguồn đăng tải")
     if LayerStatus.error in (status["factcheck"], status["crosssource"]):
-        content = "chưa đối chiếu được nội dung vì lớp kiểm chứng hoặc đối chiếu chéo đang lỗi hay chưa được cài đặt"
+        content = "chưa đối chiếu được nội dung vì lớp kiểm chứng và đối chiếu chéo chưa triển khai hoặc đang lỗi"
     else:
         content = "chưa tìm thấy nhận định kiểm chứng hay bài báo độc lập nào để đối chiếu"
     return (f"Chỉ chấm được Lớp 2 (Cách trình bày); {src}; {content}. Điểm Lớp 2 bên dưới chỉ để tham khảo, "
             "không cho biết nội dung đúng hay sai.")
 
 
-def _explain(layers: Layers, level: TrustLevel, override: bool, unverified: bool, contradiction: bool) -> str:
+SOURCE_LOCK_VI = {
+    "warned_domain": "Tên miền đăng tải nằm trong danh sách cảnh báo (nhóm D)",
+    "impersonation": "Tên miền đăng tải giả dạng một cơ quan báo chí trong danh sách",
+    "ip_address": "Đường link dùng địa chỉ IP thay cho tên miền, một dấu hiệu lừa đảo thường gặp,",
+}
+
+
+def _explain(layers: Layers, level: TrustLevel, override: bool, unverified: bool, contradiction: bool,
+             lock: bool = False) -> str:
     """Ghép câu mẫu có cấu trúc (không dùng mô hình sinh văn bản)."""
     parts = []
+    if lock:
+        parts.append(SOURCE_LOCK_VI[layers.source.source_lock_reason] + " nên mức đánh giá bị khóa ở THẤP, dù bài viết "
+                     "trình bày thế nào. Xem chi tiết ở Lớp 1.")
     if override:
         fc = layers.factcheck
         cid = next((e.claim_id for e in fc.evidences if e.claim_id), None)
@@ -149,7 +189,11 @@ def _explain(layers: Layers, level: TrustLevel, override: bool, unverified: bool
         parts.append(f"Có {n} nguồn báo chí chính thống độc lập đưa tin bác bỏ hoặc đính chính nội dung này.")
     if unverified:
         src, lang = layers.source, layers.language
-        if (src.status == LayerStatus.scored and src.score >= 0.7
+        if lock:
+            parts.append("Nội dung cũng chưa được đối chiếu với dữ liệu kiểm chứng hay nguồn báo chí độc lập.")
+        # "Có thẩm quyền" chỉ dành cho tên miền nhóm A (sửa 06/12: trước đây là src.score >= 0.7, nhưng tên miền lạ có
+        # tác giả, ngày đăng, tuổi lâu năm cũng có thể chạm 0,70 theo rubric Lớp 1).
+        elif (src.status == LayerStatus.scored and src.domain_group == "A"
                 and lang.status == LayerStatus.scored and l2_band(lang.score) != "canh_bao"):
             parts.append("Nguồn tin có thẩm quyền và cách trình bày trung tính, nhưng hệ thống chưa tìm thấy nguồn báo chí "
                          "độc lập thứ 2 hoặc dữ liệu kiểm chứng để đối chiếu nội dung này.")

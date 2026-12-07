@@ -1,0 +1,40 @@
+# Danh sách chạy thử Lớp 1 + Lớp 2 (06/12). Mỗi dòng 1 link; dòng bắt đầu bằng # là ghi chú, được in làm tiêu đề nhóm.
+# Chạy từ thư mục gốc repo:  python -m backend.check_urls --file backend/data/urls_thu.txt --save backend/data/ketqua_url.txt
+
+# Nhóm 1: 12 bài từ 12 báo nhóm A (nhiều chuyên mục, gồm cả vtcnews.vn mới thêm)
+https://vnexpress.net/thu-tuong-kha-nang-dat-muc-tieu-tang-truong-hai-chu-so-la-hien-huu-5151299.html
+https://tuoitre.vn/tphcm-yeu-cau-benh-vien-tram-y-te-tiep-nhan-hoc-sinh-sinh-vien-den-kham-suc-khoe-mien-phi-100261130104852289.htm
+https://thanhnien.vn/rong-cua-phat-trien-kinh-te-dem-185261122222734027.htm
+https://dantri.com.vn/suc-khoe/tphcm-tang-toc-kham-suc-khoe-cho-sinh-vien-hoc-vien-20261202135747644.htm
+https://vietnamnet.vn/6-chinh-sach-giao-duc-dang-chu-y-co-hieu-luc-tu-thang-12-2580310.html
+https://tienphong.vn/uu-tien-nguoi-co-tu-2-con-tro-len-sinh-tu-172026-duoc-mua-nha-o-xa-hoi-post1896808.tpo
+https://vov.vn/xa-hoi/du-bao-thoi-tiet/ap-thap-nhiet-doi-tren-bien-dong-giat-cap-8-dang-di-chuyen-theo-huong-bac-post1356139.vov
+https://suckhoedoisong.vn/thu-tuong-le-minh-hung-khong-tang-gia-dich-vu-y-te-trong-nam-2026-169261112161243089.htm
+https://laodong.vn/thoi-su/kha-nang-dat-muc-tieu-tang-truong-kinh-te-2026-la-hien-huu-tuyet-doi-khong-chu-quan-1809744.ldo
+https://baochinhphu.vn/chinh-sach-moi-co-hieu-luc-tu-thang-12-2026-102261201102341072.htm
+https://vtcnews.vn/vtv-so-huu-ban-quyen-phat-song-asiad-2026-ar1040116.html
+https://nhandan.vn/quang-tri-hop-tac-voi-vietnam-post-phat-trien-logistics-thuc-day-chuyen-doi-so-post1003414.html
+
+# Nhóm 2: 7 bài từ trang chưa có trong domains.csv (trang tin tổng hợp, diễn đàn, blog, doanh nghiệp; có đuôi .com/.asia để thử RDAP)
+https://kenh14.vn/nhung-chinh-sach-noi-bat-co-hieu-luc-tu-thang-12-2026-215261201105409713.chn
+https://cafef.vn/mot-co-phieu-ngan-hang-tang-hon-30-trong-tuan-qua-188261206002933063.chn
+https://soha.vn/bo-noi-vu-khan-truong-bao-cao-de-an-luong-phu-cap-cho-can-bo-cong-chuc-198261202151822829.htm
+https://www.24h.com.vn/tin-tuc-trong-ngay/nhung-khi-tai-dac-biet-nao-se-gop-mat-tai-trien-lam-quoc-phong-2026-c46a1816805.html
+https://tinhte.vn/thread/cap-nhat-ket-qua-tinh-te-binh-chon-2026-den-ngay-5-12-mot-so-hang-muc-dang-tranh-nhau-sat-nut.4198622/
+https://www.thegioididong.com/tin-tuc/google-tung-ban-cap-nhat-android-drop-thang-12-2026-voi-7-tinh-nang-moi-6596905
+https://viblo.asia/p/bao-cao-nganh-cong-nghe-2026-loi-di-nao-cho-website-ca-nhan-truoc-lan-song-ai-pPLkNQ36JRZ
+
+# Nhóm 2b: thử 1 bài nhóm B có sẵn trong domains.csv (Báo Mới)
+https://baomoi.com/festival-ocop-viet-nam-2026-gan-400-ty-dong-doanh-thu-va-gia-tri-giao-thuong-c56688454.epi
+
+# Nhóm 3: tên miền nhái, thử luật giả dạng (có thể không tồn tại; hệ thống chỉ tải HTML, không chạy mã của trang)
+https://vnexpres.net/thoi-su/bai-thu.html
+https://dantri-vn.com/xa-hoi/bai-thu.htm
+https://vnexpress.net.tin-moi.xyz/bai-thu
+http://203.0.113.5/tin-nong
+
+# Nhóm 4: bài không tồn tại trên tên miền báo thật (không được cộng điểm nguồn)
+https://vnexpress.net/bai-khong-ton-tai-123456789.html
+https://tuoitre.vn/bai-khong-ton-tai-123456789.htm
+
+# Nhóm 5: link rút gọn (tùy chọn — nếu muốn thử, dán 1 link ở Nhóm 1 lên tinyurl.com rồi thêm kết quả vào dòng dưới)

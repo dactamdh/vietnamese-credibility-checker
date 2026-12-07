@@ -21,3 +21,7 @@ results.csv
 # Frontend
 frontend/node_modules/
 frontend/dist/
+# Lớp 1 (06/12): bộ nhớ đệm tra tuổi tên miền, kết quả chạy thử URL
+backend/data/rdap_cache.json
+backend/data/rdap_dns.json
+backend/data/ketqua_url*.txt

@@ -7,10 +7,10 @@ pytest>=8
 httpx>=0.27
 
 # Bỏ comment dần theo tuần
-# trafilatura          # Lớp 1 - Tuần 2
+trafilatura>=2.0      # Lớp 1: bóc tiêu đề, sapo, tác giả, ngày đăng (06/12)
 tldextract>=5
 requests>=2.31
-# python-whois
+# python-whois        # KHÔNG dùng (06/12): .vn không có WHOIS/RDAP qua IANA; đuôi quốc tế tra RDAP bằng requests
 scikit-learn>=1.3     # Lớp 2 - Tuần 2
 joblib>=1.3
 pandas>=2.0          # chỉ dùng khi huấn luyện (train_l2)

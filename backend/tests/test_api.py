@@ -43,7 +43,8 @@ def test_unknown_scenario_rejected(client):
     ({"input_type": "url", "url": "https://example.vn/a"}, "high", "HIGH"),
     ({"input_type": "text", "text": TEXT}, "override", "LOW"),
     ({"input_type": "url", "url": "https://example.vn/a"}, "refute", "MEDIUM"),
-    ({"input_type": "text", "text": TEXT}, "refute", "LOW"),
+    ({"input_type": "text", "text": TEXT}, "refute", "MEDIUM"),    # 0,422: TRUNG BÌNH từ khi đổi ngưỡng 70/40 (06/12)
+    ({"input_type": "url", "url": "https://example.vn/a"}, "impersonation", "LOW"),
     ({"input_type": "text", "text": TEXT}, "provenance", "INSUFFICIENT_EVIDENCE"),
 ])
 def test_scenarios(client, body, scenario, level):
@@ -83,9 +84,12 @@ def test_real_mode_explanation_matches_layer_status(client, monkeypatch):
     monkeypatch.setattr(config, "MOCK_MODE", False)
     j = post(client, {"input_type": "url", "url": "https://www.dantri.com.vn/a"}).json()
     msg = j["overall"]["summary_explanation"]
-    assert "văn phong" not in msg and "Lớp 2 (Cách trình bày)" in msg
-    assert j["extracted_metadata"] == {"title": None, "domain": "dantri.com.vn", "publish_date": None, "word_count": None}
-    assert j["layers"]["source"]["reasons"][0].startswith("Chưa cài đặt")
+    assert "văn phong" not in msg and "chưa được cài đặt" not in msg
+    assert msg.startswith("Không tải được trang") and "không cộng điểm nguồn" in msg
+    assert j["extracted_metadata"]["domain"] == "dantri.com.vn" and j["extracted_metadata"]["title"] is None
+    # tải trang lỗi (conftest chặn mạng): tên miền nhóm A nhưng KHÔNG được cộng điểm nguồn
+    assert j["layers"]["source"]["status"] == "error"
+    assert any("Không tải được trang" in r for r in j["layers"]["source"]["reasons"])
 
 
 def test_health_scenarios_have_vietnamese_labels(client):
@@ -95,8 +99,8 @@ def test_health_scenarios_have_vietnamese_labels(client):
 
 EXPECTED = {("auto", "url"): "MEDIUM", ("auto", "text"): "INSUFFICIENT_EVIDENCE", ("unverified", "url"): "MEDIUM",
             ("high", "url"): "HIGH", ("high", "text"): "HIGH", ("override", "url"): "LOW", ("override", "text"): "LOW",
-            ("refute", "url"): "MEDIUM", ("refute", "text"): "LOW", ("provenance", "text"): "INSUFFICIENT_EVIDENCE",
-            ("insufficient", "text"): "INSUFFICIENT_EVIDENCE"}
+            ("refute", "url"): "MEDIUM", ("refute", "text"): "MEDIUM", ("provenance", "text"): "INSUFFICIENT_EVIDENCE",
+            ("insufficient", "text"): "INSUFFICIENT_EVIDENCE", ("impersonation", "url"): "LOW"}
 
 
 def test_every_described_scenario_matches_its_level(client):
@@ -159,3 +163,36 @@ def test_real_mode_short_text_does_not_call_language_model(client, monkeypatch):
     monkeypatch.setattr(language, "analyze", lambda ctx: called.append(1))
     j = post(client, {"input_type": "text", "text": SHORT}).json()
     assert called == [] and j["layers"]["language"]["status"] == "not_applicable"
+
+
+HTML = ("<html><head><title>Bộ Y tế bác tin lô vắc xin gây phản ứng nặng - Báo Mẫu</title>"
+        "<meta property='article:published_time' content='2026-12-05T08:00:00+07:00'></head><body>"
+        "<h1>Bộ Y tế bác tin lô vắc xin gây phản ứng nặng</h1><div class='author'>Thu Hằng</div>"
+        "<h2 class='detail-sapo'>TTO - Chiều 5/12, Bộ Y tế khẳng định thông tin lô vắc xin gây phản ứng nặng lan truyền "
+        "trên mạng là sai sự thật.</h2><article>" + "<p>Đại diện Bộ Y tế cho biết chưa ghi nhận ca phản ứng nặng nào liên "
+        "quan đến lô vắc xin này sau khi kiểm tra tại các địa phương.</p>" * 5 + "</article></body></html>").encode()
+
+
+def test_real_mode_url_runs_layer1_end_to_end(client, monkeypatch):
+    """06/12: URL báo nhóm A -> Lớp 1 chấm thật (75 + 5 + 5), metadata có tác giả và nguồn sapo; chỉ có Lớp 1 (+ Lớp 2
+    nếu có mô hình) nên mức tổng bị khóa ở TRUNG BÌNH (tối đa 69)."""
+    from backend import config
+    from backend.modules import source
+    monkeypatch.setattr(config, "MOCK_MODE", False)
+    monkeypatch.setattr(source, "_resolve", lambda host: ["93.184.216.34"])
+    monkeypatch.setattr(source, "_hop", lambda url: source.Raw(200, {"content-type": "text/html"}, HTML, url))
+    j = post(client, {"input_type": "url", "url": "https://tuoitre.vn/bai-mau.htm"}).json()
+    l1, m, o = j["layers"]["source"], j["extracted_metadata"], j["overall"]
+    assert l1["status"] == "scored" and l1["score"] == 0.85 and l1["band"] == "tin_cay" and l1["domain_group"] == "A"
+    assert m["author"] == "Thu Hằng" and m["sapo_source"] == "the_sapo" and m["sapo"].startswith("Chiều 5/12")
+    assert o["trust_level"] == "MEDIUM" and o["score_100"] <= 69 and o["content_unverified"]
+    assert o["level_thresholds"] == {"high": 70, "medium": 40}
+
+
+def test_real_mode_impersonating_domain_is_low_even_if_unreachable(client, monkeypatch):
+    from backend import config
+    monkeypatch.setattr(config, "MOCK_MODE", False)
+    j = post(client, {"input_type": "url", "url": "https://vnexpres.net/thoi-su/bai-mau.html"}).json()
+    o = j["overall"]
+    assert j["layers"]["source"]["source_lock_reason"] == "impersonation"
+    assert o["trust_level"] == "LOW" and o["source_lock_triggered"] and "giả dạng" in o["summary_explanation"]

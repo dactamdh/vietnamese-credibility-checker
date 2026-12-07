@@ -88,9 +88,15 @@ class Evidence(BaseModel):
     note: Optional[str] = None
 
 
+Band = Literal["tin_cay", "trung_tinh", "canh_bao"]
+
+
 class LayerResult(BaseModel):
     status: LayerStatus
     score: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    # Mức diễn giải RIÊNG của lớp (06/12), giao diện tô màu điểm từng thẻ theo trường này chứ không theo ngưỡng điểm
+    # tổng: Lớp 2 theo 3 dải xác suất (scoring.l2_band), Lớp 1 theo nhóm tên miền. None = không tô màu.
+    band: Optional[Band] = None
     reasons: list[str] = Field(default_factory=list)
     evidences: list[Evidence] = Field(default_factory=list)
 
@@ -100,11 +106,15 @@ class LayerResult(BaseModel):
             raise ValueError("status='scored' bắt buộc có score")
         if self.status != LayerStatus.scored and self.score is not None:
             raise ValueError(f"status='{self.status.value}' không được có score")
+        if self.status != LayerStatus.scored and self.band is not None:
+            raise ValueError(f"status='{self.status.value}' không được có band")
         return self
 
 
 class SourceResult(LayerResult):
-    pass
+    # Lý do kích hoạt luật khóa nguồn (scoring.py): None = không khóa
+    source_lock_reason: Optional[Literal["warned_domain", "impersonation", "ip_address"]] = None
+    domain_group: Optional[Literal["A", "B", "D", "unknown"]] = None
 
 
 class LanguageResult(LayerResult):
@@ -138,16 +148,27 @@ class ExtractedMetadata(BaseModel):
     domain: Optional[str] = None
     publish_date: Optional[str] = None
     word_count: Optional[int] = None
+    author: Optional[str] = None
+    sapo: Optional[str] = None          # đúng đoạn sapo đã đưa cho Lớp 2 (cùng tiêu đề)
+    # Sapo đưa cho Lớp 2 lấy từ đâu: 'the_sapo' (thẻ sapo trên trang) | 'mo_ta_meta' (og/meta description) |
+    # 'doan_dau' (đoạn mở đầu bài). Dùng để báo cáo độ phủ khi chạy thử nhiều URL.
+    sapo_source: Optional[str] = None
+    final_url: Optional[str] = None     # chỉ có khi link chuyển hướng sang địa chỉ khác
 
 
 class Overall(BaseModel):
     score: Optional[float] = None
+    # Điểm nguyên /100 (làm tròn nửa lên từ score). Giao diện hiển thị đúng số này và MỨC được xếp theo số này.
+    score_100: Optional[int] = None
     score_raw: Optional[float] = None
     trust_level: TrustLevel
     trust_label_vi: str
+    # Ngưỡng đã dùng để xếp mức, theo điểm /100 (vd {"high": 70, "medium": 40}); giao diện vẽ thanh điểm từ đây.
+    level_thresholds: dict[str, int] = Field(default_factory=dict)
     content_unverified: bool = False
     unverified_badge_vi: Optional[str] = None
     override_triggered: bool = False
+    source_lock_triggered: bool = False
     contradiction_banner: bool = False
     summary_explanation: str
     applied_weights: dict[str, float]

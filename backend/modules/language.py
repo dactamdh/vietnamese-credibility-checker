@@ -165,6 +165,18 @@ def _band(p: float, with_style: bool = False) -> str:
     return f"{subject} {BAND_TEXT[l2_band(round(1.0 - p, 4))]}"
 
 
+VI_MARKED = set("ăâđêôơưáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ")
+MIN_VI_SHARE = 0.15
+
+
+def looks_vietnamese(text: str) -> bool:
+    """Chạy thật 07/12: trang rao bán tên miền tiếng Anh (vnexpres.net) được Lớp 2 chấm 93 vì mô hình không biết từ tiếng
+    Anh, điểm rơi về mức nền. Tiếng Việt có dấu: thường trên 40% âm tiết mang dấu/chữ riêng; tiếng Anh gần 0%."""
+    # NFC trước: chữ tổ hợp (NFD, hay gặp ở HTML cũ / chép từ macOS) tách dấu ra ký tự riêng, tỉ lệ tụt từ 0,75 xuống 0,06
+    words = [w for w in re.findall(r"[^\W\d_]+", nfc(text).lower())]
+    return bool(words) and sum(any(c in VI_MARKED for c in w) for w in words) / len(words) >= MIN_VI_SHARE
+
+
 def analyze(ctx: AnalysisContext) -> LanguageResult:
     if ctx.input_type == InputType.url:
         scope = "title_and_sapo"
@@ -182,6 +194,10 @@ def analyze(ctx: AnalysisContext) -> LanguageResult:
         where = "Tiêu đề và sapo" if scope == "title_and_sapo" else "Văn bản"
         return LanguageResult(status=LayerStatus.not_applicable, analyzed_scope=scope, reasons=[
             f"{where} có {n} từ, quá ngắn để đánh giá cách viết (cần từ {config.L2_MIN_WORDS} từ)"])
+    if not looks_vietnamese(text):
+        where = "Tiêu đề và sapo" if scope == "title_and_sapo" else "Văn bản"
+        return LanguageResult(status=LayerStatus.not_applicable, analyzed_scope=scope, reasons=[
+            f"{where} không phải tiếng Việt có dấu nên Lớp 2 không chấm (mô hình chỉ học trên bài tiếng Việt có dấu)"])
     if _BUNDLE is None:
         try:
             load()
@@ -192,8 +208,11 @@ def analyze(ctx: AnalysisContext) -> LanguageResult:
     reasons = [_band(p, with_style) + " (so với bài đăng mạng xã hội đã gắn nhãn trong bộ ReINTEL)"]
     reasons += style_reasons(text, used_in_model=with_style)
     if scope == "title_and_sapo":
-        reasons.append("Chỉ chấm tiêu đề và sapo, không chấm toàn bài")
-    return LanguageResult(status=LayerStatus.scored, score=round(1.0 - p, 4), reasons=reasons, analyzed_scope=scope)
+        reasons.append("Chỉ chấm tiêu đề và sapo, không chấm toàn bài"
+                       + ("; trang không có sapo riêng nên dùng đoạn mở đầu bài" if ctx.sapo_source == "doan_dau" else ""))
+    score = round(1.0 - p, 4)
+    return LanguageResult(status=LayerStatus.scored, score=score, band=l2_band(score), reasons=reasons,
+                          analyzed_scope=scope)
 
 
 # ---- Giải thích theo từ: từ nào kéo điểm lên/xuống (dùng để chấm thử, Chương 4 và trả lời "vì sao") ----

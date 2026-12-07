@@ -41,16 +41,18 @@ const CAPS_VI = {
   unverified_cap: "Không vượt quá mức TRUNG BÌNH vì chưa đối chiếu được nội dung",
   "v4.1_refute_block_high": "Không được mức CAO vì có nguồn báo chí bác bỏ",
   "v4.1_refute_multi_source_cap": "Khóa ở mức THẤP vì có từ 2 nguồn báo chí độc lập bác bỏ",
+  source_lock: "Khóa ở mức THẤP vì tên miền bị cảnh báo, giả dạng báo chính thống hoặc dùng địa chỉ IP (Lớp 1)",
 };
 
-// Thang /100 cho người dùng (backend vẫn tính 0–1). Ngưỡng PHẢI khớp LEVEL_HIGH/LEVEL_MEDIUM trong backend/config.py.
-const HIGH_AT = 75;
-const MEDIUM_AT = 45;
+// Thang /100 cho người dùng (backend vẫn tính 0–1). Điểm tổng và ngưỡng lấy NGUYÊN từ backend (overall.score_100,
+// overall.level_thresholds) nên giao diện không giữ bản sao ngưỡng nào; DEFAULT_LEVELS chỉ dự phòng cho backend cũ.
+const DEFAULT_LEVELS = { high: 70, medium: 40 };
 const to100 = (x) => Math.round(x * 100);
-const levelOf100 = (v) => (v >= HIGH_AT ? "HIGH" : v >= MEDIUM_AT ? "MEDIUM" : "LOW");
 // Màu chữ theo mức (góp ý 03/12): đỏ = thấp, vàng = trung bình, xanh lá = cao. Dùng sắc vàng đậm để đủ tương phản trên nền trắng.
 const SCORE_TEXT = { HIGH: "text-emerald-600", MEDIUM: "text-amber-600", LOW: "text-red-600" };
-const SCORE_TEXT_SMALL = { HIGH: "text-emerald-700", MEDIUM: "text-amber-700", LOW: "text-red-700" };
+// Điểm từng lớp tô theo mức diễn giải RIÊNG của lớp (layer.band, 06/12), không theo ngưỡng điểm tổng: trước đây thẻ
+// Lớp 2 được 70 điểm sẽ hiện xanh ngay cạnh câu "có nhiều nét giống các bài đăng bị gắn nhãn không đáng tin".
+const BAND_TEXT = { tin_cay: "text-emerald-700", trung_tinh: "text-amber-700", canh_bao: "text-red-700" };
 
 // Làm tròn một dãy số sao cho tổng đúng bằng `total` (phương pháp phần dư lớn nhất),
 // để các phần đóng góp hiển thị cộng lại khớp đúng điểm tổng.
@@ -274,13 +276,14 @@ function weightShares(o) {
   return Object.fromEntries(keys.map((k, i) => [k, pct[i]]));
 }
 
-function ScoreBar({ value }) {
-  // Thang 0–100 chia 3 vùng màu theo ngưỡng mức, có vạch chỉ vị trí điểm.
+function ScoreBar({ value, levels }) {
+  // Thang 0–100 chia 3 vùng màu theo ngưỡng mức (lấy từ backend), có vạch chỉ vị trí điểm.
+  const { high, medium } = levels;
   return (
     <div className="mt-3 max-w-md" aria-hidden="true">
       <div className="relative flex h-2 overflow-hidden rounded-full">
-        <div className="bg-red-200" style={{ width: `${MEDIUM_AT}%` }} />
-        <div className="bg-amber-200" style={{ width: `${HIGH_AT - MEDIUM_AT}%` }} />
+        <div className="bg-red-200" style={{ width: `${medium}%` }} />
+        <div className="bg-amber-200" style={{ width: `${high - medium}%` }} />
         <div className="flex-1 bg-emerald-200" />
       </div>
       <div className="relative h-3">
@@ -288,13 +291,16 @@ function ScoreBar({ value }) {
       </div>
       <div className="flex justify-between text-[11px] text-stone-500 tabular-nums">
         <span>0 · Thấp</span>
-        <span>{MEDIUM_AT} · Trung bình</span>
-        <span>{HIGH_AT} · Cao</span>
+        <span>{medium} · Trung bình</span>
+        <span>{high} · Cao</span>
         <span>100</span>
       </div>
     </div>
   );
 }
+
+// Điểm tổng /100 đúng như backend đã dùng để xếp mức.
+const final100 = (o) => (o.score === null ? null : o.score_100 ?? to100(o.score));
 
 function Breakdown({ r }) {
   // "Cách tính điểm": mỗi lớp đóng góp bao nhiêu điểm (cộng lại đúng điểm trước khóa trần), rồi các luật khóa trần.
@@ -302,6 +308,7 @@ function Breakdown({ r }) {
   const keys = Object.keys(r.layers).filter((k) => r.layers[k].status === "scored");
   const shares = weightShares(o);
   const raw100 = to100(o.score_raw);
+  const shown = final100(o);
   const pts = roundToTotal(keys.map((k) => o.applied_weights[k] * r.layers[k].score * 100), raw100);
   return (
     <div className="mt-3 rounded-lg bg-stone-50 px-3 py-2 text-xs text-stone-700">
@@ -316,9 +323,9 @@ function Breakdown({ r }) {
         {o.caps_applied.map((c) => (
           <li key={c} className="text-stone-600">
             {CAPS_VI[c] || c}
-            {to100(o.score) < raw100 ? (
+            {shown < raw100 ? (
               <>
-                {" "}→ còn <strong>{to100(o.score)} điểm</strong>
+                {" "}→ còn <strong>{shown} điểm</strong>
               </>
             ) : (
               " (điểm đã nằm dưới mức khóa nên giữ nguyên)"
@@ -337,7 +344,9 @@ function Result({ r }) {
   const o = r.overall;
   const shares = weightShares(o);
   const m = r.extracted_metadata || {};
-  const meta = [m.title, m.domain, m.publish_date].filter(Boolean);
+  const meta = [m.title, m.domain, m.publish_date, m.author && `Tác giả: ${m.author}`].filter(Boolean);
+  const shown = final100(o);
+  const levels = o.level_thresholds?.high ? o.level_thresholds : DEFAULT_LEVELS;
   return (
     <section className="mt-6 space-y-4">
       {o.contradiction_banner && (
@@ -352,9 +361,9 @@ function Result({ r }) {
           <span className={`rounded-full px-3 py-1 text-sm font-semibold ${LEVEL_STYLE[o.trust_level]}`}>
             {o.trust_label_vi}
           </span>
-          {o.score !== null && (
+          {shown !== null && (
             <span className={`text-3xl font-semibold tabular-nums ${SCORE_TEXT[o.trust_level]}`}>
-              {to100(o.score)}
+              {shown}
               <span className="text-base font-normal text-stone-500">/100</span>
             </span>
           )}
@@ -368,8 +377,13 @@ function Result({ r }) {
               Khớp nhận định đã bị bác bỏ
             </span>
           )}
+          {o.source_lock_triggered && (
+            <span className="rounded-full border border-red-400 bg-red-50 px-3 py-1 text-xs font-medium text-red-800">
+              Nguồn đăng tải đáng ngờ
+            </span>
+          )}
         </div>
-        {o.score !== null && <ScoreBar value={to100(o.score)} />}
+        {shown !== null && <ScoreBar value={shown} levels={levels} />}
         <p className="mt-3 text-sm leading-relaxed text-stone-700">{o.summary_explanation}</p>
         {o.score !== null && <Breakdown r={r} />}
         {meta.length > 0 && <p className="mt-3 text-xs text-stone-500">{meta.join(" · ")}</p>}
@@ -412,16 +426,19 @@ function Result({ r }) {
 
 function LayerCard({ name, note, layer, share }) {
   const active = layer.status === "scored";
+  // Lớp chưa viết (backend trả error "Chưa cài đặt: ...") hiện là "Chưa triển khai" thay vì "Lỗi" khi demo (06/12).
+  const notBuilt = layer.status === "error" && (layer.reasons[0] || "").startsWith("Chưa cài đặt");
+  const reasons = notBuilt ? ["Thuộc giai đoạn kiểm tra nội dung, chưa có trong bản demo hiện tại"] : layer.reasons;
   return (
     <div className={`rounded-xl border bg-white p-4 shadow-sm ${active ? "border-stone-200" : "border-dashed border-stone-300"}`}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">{name}</h3>
-        <span className="text-xs text-stone-500">{STATUS_VI[layer.status]}</span>
+        <span className="text-xs text-stone-500">{notBuilt ? "Chưa triển khai" : STATUS_VI[layer.status]}</span>
       </div>
       {note && <p className="text-[11px] text-stone-500">{note}</p>}
       <div className="mt-1 flex items-baseline gap-2">
         {active ? (
-          <span className={`text-xl font-semibold tabular-nums ${SCORE_TEXT_SMALL[levelOf100(to100(layer.score))]}`}>
+          <span className={`text-xl font-semibold tabular-nums ${BAND_TEXT[layer.band] || "text-stone-900"}`}>
             {to100(layer.score)}
             <span className="text-xs font-normal text-stone-500">/100</span>
           </span>
@@ -444,7 +461,7 @@ function LayerCard({ name, note, layer, share }) {
         </p>
       )}
       <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-stone-700">
-        {layer.reasons.map((x, i) => (
+        {reasons.map((x, i) => (
           <li key={i}>{x}</li>
         ))}
       </ul>

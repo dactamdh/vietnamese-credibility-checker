@@ -59,16 +59,20 @@ def run(req: AnalyzeRequest, mock_scenario: str | None = None, cfg: ScoringConfi
             tf = time.perf_counter()
             try:
                 source.fetch(ctx)
-            except Exception as e:  # noqa: BLE001
+            except NotImplementedError as e:
                 src_err = e
+            except Exception as e:  # noqa: BLE001 - không tải được trang: Lớp 1 vẫn chấm phần không cần nội dung trang
+                if not isinstance(e, source.FetchError):
+                    log.exception("Lỗi khi đọc trang %s", req.url)
+                ctx.fetch_error = source.describe_error(e)
             fetch_ms = int((time.perf_counter() - tf) * 1000)
         if not is_url:
             src = SourceResult(status=LayerStatus.not_applicable, reasons=["Đầu vào là văn bản, không có nguồn đăng tải"])
         elif isinstance(src_err, NotImplementedError):
             src = SourceResult(status=LayerStatus.error, reasons=[f"Chưa cài đặt: {src_err}"])
-        elif src_err is not None:
-            src = SourceResult(status=LayerStatus.error, reasons=[f"Không tải được trang: {src_err}"])
         else:
+            # Lớp 1 tự quyết khi không tải được trang: tên miền bị cảnh báo / giả dạng vẫn bị chấm thấp, còn lại trả lỗi
+            # (không cộng điểm nguồn cho trang không tồn tại).
             src = _safe(source.analyze, SourceResult, ctx)
         layers = Layers(
             source=src,
@@ -76,11 +80,14 @@ def run(req: AnalyzeRequest, mock_scenario: str | None = None, cfg: ScoringConfi
             factcheck=_safe(factcheck.analyze, FactcheckResult, ctx, cfg.tau_l3),
             crosssource=_safe(crosssource.analyze, CrossSourceResult, ctx),
         )
-        if is_url and not ctx.domain:   # dự phòng khi Lớp 1 chưa chạy/lỗi; Lớp 1 thật sẽ ghi đè bằng tldextract
+        if is_url and not ctx.domain:   # dự phòng khi Lớp 1 lỗi trước khi kịp đọc tên miền
             host = (urlparse(req.url).hostname or "").lower()
             ctx.domain = host[4:] if host.startswith("www.") else host or None
         meta = ExtractedMetadata(title=ctx.title, domain=ctx.domain, publish_date=ctx.publish_date,
-                                 word_count=count_words(ctx.text) if ctx.text else None) if is_url else None
+                                 word_count=count_words(ctx.text) if ctx.text else None, author=ctx.author,
+                                 sapo=ctx.sapo, sapo_source=ctx.sapo_source,
+                                 final_url=ctx.final_url if ctx.final_url and ctx.final_url != req.url else None
+                                 ) if is_url else None
         if meta is not None and not any(meta.model_dump().values()):
             meta = None
 

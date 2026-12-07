@@ -219,3 +219,18 @@ def test_probe_file_and_cli(trained, capsys):
     language._main(["--file", str(f), "--model", str(model)])
     out = capsys.readouterr().out
     assert out.count("Điểm Lớp 2:") == 6 and "--- Đoạn 6 |" in out
+
+
+
+def test_english_text_is_not_scored_by_layer2():
+    from backend.modules.language import looks_vietnamese
+    assert not looks_vietnamese("Find information, resources and relevant links for vnexpres.net. This domain may be for sale.")
+    assert looks_vietnamese("Chiều 5/12, Bộ Y tế khẳng định thông tin lan truyền trên mạng là sai sự thật.")
+
+
+
+def test_vietnamese_check_handles_decomposed_unicode():
+    import unicodedata
+    from backend.modules.language import looks_vietnamese
+    s = "Chiều 5/12, Bộ Y tế khẳng định thông tin lan truyền trên mạng là sai sự thật."
+    assert looks_vietnamese(unicodedata.normalize("NFD", s))
