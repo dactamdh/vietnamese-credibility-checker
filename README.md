@@ -4,7 +4,7 @@ Hệ thống hỗ trợ đánh giá độ tin cậy thông tin tiếng Việt: 3
 (Nguồn, Ngôn ngữ, Kiểm chứng, Đối chiếu chéo), trả về điểm + bằng chứng, không phán quyết thật/giả.
 Thiết kế: tài liệu chốt v4.
 
-## Trạng thái (Tuần 2, cập nhật 06/12/2026)
+## Trạng thái (Tuần 2, cập nhật 07/12/2026)
 
 | Thành phần | Trạng thái |
 |---|---|
@@ -14,7 +14,7 @@ Thiết kế: tài liệu chốt v4.
 | `modules/stance.py` Bậc 1 (luật đầu tiêu đề) | Xong, có test |
 | `rss/` (find_rss, collector, backup_db): thu tin có điều kiện, robots.txt, chống trùng, báo cáo chất lượng | Xong, có test; đang thu thật |
 | `modules/language.py` + `train_l2.py` (Lớp 2: TF-IDF + LR hiệu chuẩn trên ReINTEL) | Đã chạy thật: AUC 0,865 (20% bài mới nhất); [2c] đã chốt 05/12 (không đưa dấu hiệu trình bày vào mô hình); chờ [5] tin RSS |
-| `modules/source.py` + `utils/domain_check.py`, `page_extract.py`, `rdap.py` (Lớp 1: tải trang an toàn, tiêu đề/sapo/tác giả/ngày, nhóm tên miền A/B/D, phát hiện giả dạng, tuổi tên miền qua RDAP) | Xong, có test; rubric dự thảo, chờ chạy thử 30 URL |
+| `modules/source.py` + `utils/domain_check.py`, `page_extract.py`, `rdap.py` (Lớp 1: tải trang an toàn, tiêu đề/sapo/tác giả/ngày, nhóm tên miền A/B/D, phát hiện giả dạng, tuổi tên miền qua RDAP) | Xong, có test; đã chạy thử 26 URL thật (07/12); rubric dự thảo |
 | `modules/factcheck.py`, `crosssource.py` (Lớp 3, 4) | Khung + mô tả việc cần làm (Tuần 3–4) |
 | Frontend React (Vite + Tailwind) | Chạy được với mock và chế độ thật (Lớp 1 + 2) |
 
@@ -140,11 +140,13 @@ python -m backend.modules.language --file backend\data\l2_cau_thu.txt   # 6 câu
 | 05/12 | Dấu hiệu trình bày KHÔNG đưa vào mô hình (giữ dạng giải thích) theo tiêu chí đặt trước: [2c] cho AUC 0,867 -> 0,881, chênh +0,014 (CI -0,004 đến +0,032, chứa 0) | '!' (gấp 3,9) và emoji (gấp 1,9) có gắn nhãn nhưng trùng thông tin với từ ngữ khẩu ngữ mô hình đã thấy; IN HOA chỉ gấp 1,3; không đổi tiêu chí sau khi đã xem số |
 | 05/12 | Bỏ "khẩn cấp" khỏi từ giật gân; "sốc" không tính khi là thuật ngữ y khoa (sốc phản vệ, sốc nhiệt...) | [2c]: "khẩn cấp" 72 bài, chỉ 8% nhãn 1 (nền 16%), là từ văn bản công vụ; gắn cờ "giật gân" cho nó là sai nghĩa |
 | 06/12 | Ngưỡng 70/40 theo khung GVHD đề xuất (buổi họp 06/12); trần "chưa đối chiếu nội dung" = `LEVEL_HIGH − 0,01` (0,69), trần khóa ở THẤP = `LEVEL_MEDIUM − 0,01` (0,39), đều tính từ ngưỡng và kiểm bất biến khi khởi động; xếp mức theo điểm nguyên /100; điểm từng thẻ lớp tô màu theo mức riêng của lớp (`band`) | Đổi ngưỡng mà quên trần thì tin chưa đối chiếu lên được CAO; chạy thử với ngưỡng mới: văn bản bị 2 báo bác bỏ (0,422) chuyển từ THẤP sang TRUNG BÌNH khi luật (b) còn tắt, quyết luật (b) khi làm lại Lớp 4; thẻ Lớp 2 được 70 điểm không còn hiện xanh cạnh câu cảnh báo |
-| 06/12 | Lớp 1 v1, rubric dự thảo: A 75 · B 60 · chưa phân loại 50; +5 tác giả, +5 ngày đăng; chỉ với tên miền chưa phân loại: tuổi tên miền qua RDAP (< 6 tháng −15, > 2 năm +5, không tra được 0), đuôi giá rẻ −5; http chỉ ghi chú. Không dùng python-whois | IANA không ghi WHOIS/RDAP cho .vn; timeout của python-whois không áp cho bước hỏi IANA; RDAP là nguồn chính thức cho gTLD từ 28/01/2025. Tác giả dễ giả nên chỉ +5. HTTPS không cộng điểm (58% trang lừa đảo đã dùng HTTPS từ 2019) |
-| 06/12 | Lớp 1 chỉ CỘNG điểm khi tải được bài (kể cả bài "không tồn tại" trả HTTP 200: chuyển về trang chủ hoặc trang "không tìm thấy"); tên miền bị cảnh báo / giả dạng vẫn bị chấm thấp dù không tải được | Link bịa trên tên miền báo thật không được hưởng 75 điểm nhóm A |
+| 06/12 | Lớp 1 v1, rubric dự thảo: A 75 (07/12: 90) · B 60 · chưa phân loại 50; +5 tác giả, +5 ngày đăng; chỉ với tên miền chưa phân loại: tuổi tên miền qua RDAP (< 6 tháng −15, > 2 năm +5, không tra được 0), đuôi giá rẻ −5; http chỉ ghi chú. Không dùng python-whois | IANA không ghi WHOIS/RDAP cho .vn; timeout của python-whois không áp cho bước hỏi IANA; RDAP là nguồn chính thức cho gTLD từ 28/01/2025. Tác giả dễ giả nên chỉ +5. HTTPS không cộng điểm (58% trang lừa đảo đã dùng HTTPS từ 2019) |
+| 06/12 | Lớp 1 chỉ CỘNG điểm khi tải được bài (kể cả bài "không tồn tại" trả HTTP 200: chuyển về trang chủ hoặc trang "không tìm thấy"); tên miền bị cảnh báo / giả dạng vẫn bị chấm thấp dù không tải được | Link bịa trên tên miền báo thật không được hưởng điểm nhóm A |
 | 06/12 | Luật khóa nguồn (`SOURCE_LOCK=1`, chờ nhóm chốt): tên miền nhóm D có căn cứ, giả dạng rõ báo nhóm A (lệch 1–2 ký tự, khác đuôi ngoài .vn, tên báo ở tên miền con, tên báo + phần chung chung, ký tự giả Latin) hoặc link dạng địa chỉ IP → Lớp 1 = 10, tổng tối đa 0,39 (THẤP). "Chứa tên báo" khác chỉ cảnh báo (25 điểm, không khóa) | Chỉ có Lớp 1 + 2 thì tên miền giả (Lớp 1 = 10) viết chuyên nghiệp (Lớp 2 = 90–95) vẫn ra 46–48 TRUNG BÌNH. Chạy thử luật lệch ký tự: bắt sót dantri-vn.com, báo nhầm vtv.vn và tuoitrethudo.vn, nên so khớp danh sách trước và tách cờ mạnh/yếu |
 | 06/12 | Giữ luật CẮT trần 0,69 khi chưa đối chiếu nội dung, không nén dải 40–100 về 40–69 | Nén phạt cả bài chưa chạm trần (60 → 50, 69 → 54) và khó giải thích; cắt giữ nguyên mọi điểm dưới 69, phần phân biệt nguồn nằm ở thẻ Lớp 1 và dòng Cách tính điểm (vd Tuổi Trẻ cộng 90, trang lạ cộng 76, cùng dừng ở 69) |
 | 06/12 | Sapo cho Lớp 2: thẻ sapo trên trang → og/meta description (≥ 10 từ, khác tiêu đề, ≥ 20% cặp âm tiết có trong tiêu đề + thân bài) → đoạn mở đầu; bỏ tiền tố "TTO - ", "(Dân trí) - " | trafilatura đã đọc og:description nhưng không đưa sapo trên trang vào thân bài; trang lạ có thể chỉ có khẩu hiệu chung cả site; tiền tố tòa soạn không phải cách viết |
+| 07/12 | Điểm gốc nhóm A từ 75 lên 90 (báo nhóm A đủ tác giả + ngày đăng = 100) | Thang hiển thị /100 mà Lớp 1 tối đa 85 dễ hiểu nhầm là "thiếu 15 điểm"; điểm Lớp 1 đo số tiêu chí nguồn đạt được, phần chưa kiểm chứng nội dung đã có trần 0,69. Tác động phụ cần xem lại khi làm Lớp 4: chỉ có L1 + L2 thì bài nhóm A bị Lớp 2 cảnh báo (30) vẫn ra 69 (trước 61); với L4 ở 0,5 và L2 = 70, bài nhóm A lên 74 (CAO). Khoảng cách A–B (30) rộng hơn B–chưa phân loại (10) là có chủ ý: trang tổng hợp không phải cơ quan báo chí |
+| 07/12 | Vá sau lần chạy thật 26 link: bị chuyển sang trang `/404` tính là bài không tồn tại; thẻ sapo phải liên quan tới bài (≥ 12% cặp âm tiết có trong tiêu đề + thân bài); tác giả chỉ giữ tên người; Lớp 2 không chấm văn bản không phải tiếng Việt có dấu; bỏ tiền tố tòa soạn có dấu chấm ("VOV.VN - "). Lao Động chặn tải tự động bằng cookie JavaScript: không lách, ghi là giới hạn | Chạy thật: link bịa VnExpress được 85 điểm nguồn; VTC lấy hộp quảng cáo làm sapo; 20/21 trang được +5 tác giả vì tên báo bị tính là tác giả; trang rao bán tên miền tiếng Anh được Lớp 2 chấm 93 |
 
 ## Dữ liệu không đưa lên GitHub
 

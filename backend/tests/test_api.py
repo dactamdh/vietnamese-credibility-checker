@@ -174,7 +174,7 @@ HTML = ("<html><head><title>Bộ Y tế bác tin lô vắc xin gây phản ứng
 
 
 def test_real_mode_url_runs_layer1_end_to_end(client, monkeypatch):
-    """06/12: URL báo nhóm A -> Lớp 1 chấm thật (75 + 5 + 5), metadata có tác giả và nguồn sapo; chỉ có Lớp 1 (+ Lớp 2
+    """06/12: URL báo nhóm A -> Lớp 1 chấm thật (90 + 5 + 5), metadata có tác giả và nguồn sapo; chỉ có Lớp 1 (+ Lớp 2
     nếu có mô hình) nên mức tổng bị khóa ở TRUNG BÌNH (tối đa 69)."""
     from backend import config
     from backend.modules import source
@@ -183,7 +183,7 @@ def test_real_mode_url_runs_layer1_end_to_end(client, monkeypatch):
     monkeypatch.setattr(source, "_hop", lambda url: source.Raw(200, {"content-type": "text/html"}, HTML, url))
     j = post(client, {"input_type": "url", "url": "https://tuoitre.vn/bai-mau.htm"}).json()
     l1, m, o = j["layers"]["source"], j["extracted_metadata"], j["overall"]
-    assert l1["status"] == "scored" and l1["score"] == 0.85 and l1["band"] == "tin_cay" and l1["domain_group"] == "A"
+    assert l1["status"] == "scored" and l1["score"] == 1.0 and l1["band"] == "tin_cay" and l1["domain_group"] == "A"
     assert m["author"] == "Thu Hằng" and m["sapo_source"] == "the_sapo" and m["sapo"].startswith("Chiều 5/12")
     assert o["trust_level"] == "MEDIUM" and o["score_100"] <= 69 and o["content_unverified"]
     assert o["level_thresholds"] == {"high": 70, "medium": 40}

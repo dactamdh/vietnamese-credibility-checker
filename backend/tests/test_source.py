@@ -215,13 +215,13 @@ def ctx_for(url, author="Thu Hằng", published="2026-12-05", error=None, final=
 
 def test_group_a_with_author_and_date():
     r = source.analyze(ctx_for("https://tuoitre.vn/a.htm"), TODAY)
-    assert r.status == LayerStatus.scored and r.score == 0.85 and r.band == "tin_cay" and r.domain_group == "A"
+    assert r.status == LayerStatus.scored and r.score == 1.0 and r.band == "tin_cay" and r.domain_group == "A"
     assert r.source_lock_reason is None
-    assert r.reasons[-1] == "Cách tính điểm nguồn (dự thảo): 75 (nhóm A) + 5 (có tác giả) + 5 (có ngày đăng) = 85"
+    assert r.reasons[-1] == "Cách tính điểm nguồn (dự thảo): 90 (nhóm A) + 5 (có tác giả) + 5 (có ngày đăng) = 100"
 
 
 def test_real_domain_but_page_missing_gets_no_credit():
-    """Link bịa trên tên miền báo thật (404) không được hưởng 75 điểm nhóm A."""
+    """Link bịa trên tên miền báo thật (404) không được hưởng 90 điểm nhóm A."""
     r = source.analyze(ctx_for("https://vnexpress.net/bai-khong-co.html", error="Trang không tồn tại (HTTP 404)"), TODAY)
     assert r.status == LayerStatus.error and r.score is None
     assert any("chỉ cộng điểm nguồn khi tải được bài viết" in x for x in r.reasons)
@@ -259,7 +259,7 @@ def test_contained_brand_warns_without_lock():
 
 def test_http_is_noted_not_scored():
     r = source.analyze(ctx_for("http://tuoitre.vn/a"), TODAY)
-    assert r.score == 0.85 and any("http (không mã hóa)" in x for x in r.reasons)
+    assert r.score == 1.0 and any("http (không mã hóa)" in x for x in r.reasons)
 
 
 # ---------------- Vá trước khi chạy thử 30 URL (06/12) ----------------

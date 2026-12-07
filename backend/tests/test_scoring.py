@@ -182,3 +182,12 @@ def test_source_lock_caps_at_low(reason, word):
     assert "không vượt quá TRUNG BÌNH" not in o.summary_explanation        # không nói 2 câu mâu thuẫn
     off = combine(L(src=0.1, lang=0.95, lock=reason), ScoringConfig(tau_l3=0.85, source_lock=False))
     assert off.score_100 == 48 and off.trust_level == TrustLevel.MEDIUM and not off.source_lock_triggered
+
+
+
+def test_group_a_at_100_side_effects_recorded():
+    """07/12, nhóm A lên 90 (tối đa 100). Ghi lại 2 tác động phụ để xem lại khi làm Lớp 4: chỉ có L1 + L2 thì bài nhóm A
+    bị Lớp 2 cảnh báo (30) vẫn ra 69 (trước là 61); có L4 bác bỏ thì 63, vẫn TRUNG BÌNH kèm banner đỏ."""
+    o = combine(L(src=1.0, lang=0.30, group="A"), CFG)
+    assert o.score_raw == pytest.approx(0.689, abs=1e-3) and o.trust_level == TrustLevel.MEDIUM
+    assert "thẩm quyền" not in o.summary_explanation        # Lớp 2 cảnh báo: không được nói "trình bày trung tính"

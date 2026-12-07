@@ -7,7 +7,8 @@ fetch(): tải trang an toàn rồi bóc tiêu đề, sapo, tác giả, ngày đ
   - Lỗi viết sẵn cho người đọc (404, chặn truy cập, tên miền không tồn tại...). Bài không tồn tại mà báo trả HTTP 200
     (chuyển về trang chủ, hoặc trang "không tìm thấy") cũng tính là không tải được: xem soft_404().
 analyze(): chấm nguồn theo rubric DỰ THẢO (chuyên gia đặt, chưa học từ dữ liệu; xem lại sau khi chạy thử 30 URL):
-  nhóm A 75 · B 60 · chưa phân loại 50
+  nhóm A 90 · B 60 · chưa phân loại 50 (07/12: A từ 75 lên 90 để báo nhóm A đủ tác giả + ngày đăng chạm đúng 100;
+  điểm Lớp 1 đo nguồn đạt bao nhiêu tiêu chí Lớp 1 kiểm được, không đo nội dung đúng sai - việc đó do trần 69 lo)
   + 5 có tên tác giả, + 5 có ngày đăng (tác giả dễ giả nên chỉ +5)
   chỉ với tên miền chưa phân loại: tuổi tên miền (RDAP) dưới 6 tháng -15, trên 2 năm +5, không tra được 0;
     đuôi giá rẻ -5
@@ -40,7 +41,7 @@ HEADERS = {"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml;
 MAX_REDIRECTS = 5
 CONNECT_TIMEOUT, READ_TIMEOUT = 4, 8
 
-BASE = {"A": 75, "B": 60, "unknown": 50}
+BASE = {"A": 90, "B": 60, "unknown": 50}
 AUTHOR_PTS, DATE_PTS = 5, 5
 AGE_NEW_DAYS, AGE_OLD_DAYS, AGE_NEW_PTS, AGE_OLD_PTS = 180, 730, -15, 5
 CHEAP_TLD_PTS = -5
@@ -179,7 +180,7 @@ SOFT_404_PATH = re.compile(r"/(?:404|not[-_]?found|page[-_]?not[-_]?found|error|
 
 def soft_404(orig_url: str, final_url: str, title: str | None) -> str | None:
     """Nhiều báo trả bài không tồn tại bằng HTTP 200: chuyển về trang chủ, hoặc trang 'không tìm thấy'. Không chặn thì link
-    bịa trên tên miền báo thật vẫn được 75 điểm nhóm A. Tiêu đề chỉ xét khi ngắn (<= 8 từ) để không bắt nhầm tít thật
+    bịa trên tên miền báo thật vẫn được 90 điểm nhóm A. Tiêu đề chỉ xét khi ngắn (<= 8 từ) để không bắt nhầm tít thật
     kiểu 'Cảnh sát vẫn không tìm thấy nghi phạm'."""
     if urlparse(orig_url).path not in ("", "/") and urlparse(final_url).path in ("", "/"):
         return "Link bài viết bị chuyển về trang chủ: bài có thể không tồn tại hoặc đã bị gỡ"
