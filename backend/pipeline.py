@@ -53,7 +53,9 @@ def run(req: AnalyzeRequest, mock_scenario: str | None = None, cfg: ScoringConfi
         if cfg.tau_l3 is None:
             cfg = replace(cfg, tau_l3=config.MOCK_TAU_L3)
     else:
-        ctx = AnalysisContext(input_type=req.input_type, url=req.url, text=req.text or "")
+        # URL: văn bản gửi kèm CHỈ là nội dung dán dự phòng, chỉ vào ctx qua source.use_pasted khi trang chặn tải (10/12).
+        # Gán thẳng vào ctx.text thì link 404 / IP nội bộ vẫn mang đoạn dán bị từ chối sang word_count, Lớp 2, Lớp 3/4.
+        ctx = AnalysisContext(input_type=req.input_type, url=req.url, text="" if is_url else (req.text or ""))
         src_err = None
         if is_url:
             tf = time.perf_counter()
@@ -65,6 +67,10 @@ def run(req: AnalyzeRequest, mock_scenario: str | None = None, cfg: ScoringConfi
                 if not isinstance(e, source.FetchError):
                     log.exception("Lỗi khi đọc trang %s", req.url)
                 ctx.fetch_error = source.describe_error(e)
+                ctx.fetch_kind = getattr(e, "kind", "unavailable")
+                # Trang chặn tải tự động: dùng tiêu đề + sapo người dùng dán (nếu có). Link không tồn tại thì không nhận.
+                if req.text and ctx.fetch_kind in source.PASTE_OK:
+                    source.use_pasted(ctx, req.text)
             fetch_ms = int((time.perf_counter() - tf) * 1000)
         if not is_url:
             src = SourceResult(status=LayerStatus.not_applicable, reasons=["Đầu vào là văn bản, không có nguồn đăng tải"])

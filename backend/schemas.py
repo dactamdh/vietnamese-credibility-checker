@@ -63,6 +63,11 @@ class AnalyzeRequest(BaseModel):
                 raise ValueError("Hệ thống không đọc được bài đăng trên mạng xã hội đóng (Facebook, TikTok, Zalo...). "
                                  "Hãy sao chép nội dung bài đăng và dùng ô 'Dán văn bản'.")
             self.url = self.url.strip()
+            # 10/12: văn bản đi kèm URL = tiêu đề + sapo người dùng dán khi trang chặn tải tự động (source.use_pasted)
+            if self.text is not None:
+                self.text = nfc(self.text).strip() or None
+            if self.text is not None and count_words(self.text) < config.MIN_INPUT_WORDS:
+                raise ValueError(f"Nội dung dán kèm đường link cần tối thiểu {config.MIN_INPUT_WORDS} từ")
         else:
             if not self.text or not self.text.strip():
                 raise ValueError(f"input_type='{self.input_type.value}' cần trường text")
@@ -112,9 +117,13 @@ class LayerResult(BaseModel):
 
 
 class SourceResult(LayerResult):
-    # Lý do kích hoạt luật khóa nguồn (scoring.py): None = không khóa
-    source_lock_reason: Optional[Literal["warned_domain", "impersonation", "ip_address"]] = None
+    # Lý do kích hoạt luật khóa nguồn (scoring.py): None = không khóa. 'dead_link' (10/12): đường link không tồn tại.
+    source_lock_reason: Optional[Literal["warned_domain", "impersonation", "ip_address", "dead_link"]] = None
     domain_group: Optional[Literal["A", "B", "D", "unknown"]] = None
+    # Kết quả tải trang (10/12): 'ok' | 'dead' (đã xác nhận không có bài) | 'blocked' (trang chặn tải tự động) |
+    # 'unavailable' (lỗi tạm thời, tệp PDF) | 'unsafe' (địa chỉ bị từ chối). None = đầu vào không phải URL.
+    # 'not_article' = ảnh, video, âm thanh... (tệp PDF tính là 'unavailable' để dán được).
+    fetch_status: Optional[Literal["ok", "dead", "blocked", "unavailable", "unsafe", "not_article"]] = None
 
 
 class LanguageResult(LayerResult):
@@ -151,7 +160,8 @@ class ExtractedMetadata(BaseModel):
     author: Optional[str] = None
     sapo: Optional[str] = None          # đúng đoạn sapo đã đưa cho Lớp 2 (cùng tiêu đề)
     # Sapo đưa cho Lớp 2 lấy từ đâu: 'the_sapo' (thẻ sapo trên trang) | 'mo_ta_meta' (og/meta description) |
-    # 'doan_dau' (đoạn mở đầu bài). Dùng để báo cáo độ phủ khi chạy thử nhiều URL.
+    # 'doan_dau' (đoạn mở đầu bài) | 'nguoi_dung_dan' (trang chặn tải, người dùng dán tiêu đề + sapo).
+    # Dùng để báo cáo độ phủ khi chạy thử nhiều URL.
     sapo_source: Optional[str] = None
     final_url: Optional[str] = None     # chỉ có khi link chuyển hướng sang địa chỉ khác
 
@@ -171,6 +181,8 @@ class Overall(BaseModel):
     source_lock_triggered: bool = False
     contradiction_banner: bool = False
     summary_explanation: str
+    # Cùng câu giải thích nhưng ý cần nhấn mạnh (kết luận, việc nên làm) nằm trong **...** để giao diện in đậm (10/12).
+    summary_marked: Optional[str] = None
     applied_weights: dict[str, float]
     caps_applied: list[str] = Field(default_factory=list)
 

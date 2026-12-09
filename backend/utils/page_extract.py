@@ -54,6 +54,7 @@ class Page:
     date: str | None = None          # YYYY-MM-DD
     text: str = ""
     description: str | None = None   # og/meta description gốc (kể cả khi không được nhận làm sapo)
+    site_name: str | None = None     # og:site_name / tên trang, dùng để loại tên trang khỏi ô tác giả
 
 
 def strip_prefix(s: str) -> str:
@@ -197,24 +198,34 @@ def _find_author(tree) -> str | None:
 
 
 AUTHOR_NOT_PERSON = {"pv", "ptv", "btv", "ctv", "ban bien tap", "tin tuc", "admin", "phong vien", "nhom phong vien",
-                     "toa soan", "bao dien tu"}
+                     "toa soan", "bao dien tu", "ttxvn", "vna"}
+# "Theo Đức Khương", "Theo TTXVN": chữ "Theo" là ghi nguồn, không phải một phần tên người
+THEO_RE = re.compile(r"^theo\s*(?::\s*|\s+)", re.IGNORECASE)   # "Theo X", "Theo: X", "Theo:X"
 # Cụm mở đầu là tên cơ quan, không phải tên người ("Đài Tiếng nói Việt Nam", "Báo điện tử Tiền Phong"). GIỮ DẤU khi so:
 # bỏ dấu thì bút danh "Bảo Ngọc", "Bảo Anh" thành "bao ..." và bị xóa nhầm.
 ORG_PREFIXES = ("báo ", "đài ", "tạp chí ", "trang tin ", "cổng thông tin ", "kênh ", "công ty ")
 
 
-def clean_author(author: str | None, site_label: str = "") -> str | None:
+def _key(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", strip_diacritics(s or "").lower())
+
+
+def clean_author(author: str | None, site_label: str = "", site_name: str | None = None) -> str | None:
     """Chỉ giữ tên người. Chạy thật 07/12: trafilatura trả cả tên báo ('VnExpress', 'TUOI TRE ONLINE; XUÂN MAI',
     'PV; VOV VN', 'BAOMOI COM', 'Công ty Cổ phần...'), nên 20/21 trang được '+5 có tác giả' kể cả khi chỉ có tên báo."""
     label = (site_label or "").replace("-", "").lower()
+    # Demo 09/12: tingia.gov.vn ghi tác giả "Thông Tin Xấu Độc Việt Nam" = tên trang, không chứa nhãn tên miền
+    site_key = _key(site_name) if site_name else ""
     keep = []
     for part in re.split(r"[;|]", author or ""):
-        part = clean_spaces(part)
+        part = THEO_RE.sub("", clean_spaces(part))
         plain = strip_diacritics(part).lower()
         # Tên miền ngắn (bao.vn, vov.vn): chỉ xóa khi cả cụm chỉ gồm tên đó (+ 'vn', 'online'...), vì so chuỗi con hay
         # nguyên từ đều xóa nhầm "Nguyễn Văn Bảo" (có âm tiết "bao")
         site_hit = label and (label in plain.replace(" ", "") if len(label) >= 4
                               else set(plain.split()) <= {label, "vn", "com", "net", "online", "news"})
+        if site_key and _key(part) == site_key:
+            continue
         if (not part or site_hit or re.search(r"\b(vn|com|net|online|corp|jsc)\b", plain)
                 or nfc(part).lower().startswith(ORG_PREFIXES) or plain in AUTHOR_NOT_PERSON):
             continue
@@ -256,5 +267,6 @@ def extract(html: bytes | str, url: str | None = None) -> Page:
     if author and (author.startswith("http") or len(author) > 80):
         author = None
     date = _get(doc, "date")
+    site_name = clean_spaces(_get(doc, "sitename") or "") or _meta(tree, "og:site_name", "application-name")
     return Page(title=title, sapo=sapo, sapo_source=src, author=author or None,
-                date=str(date)[:10] if date else None, text=text, description=desc)
+                date=str(date)[:10] if date else None, text=text, description=desc, site_name=site_name or None)

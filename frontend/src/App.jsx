@@ -41,8 +41,13 @@ const CAPS_VI = {
   unverified_cap: "Không vượt quá mức TRUNG BÌNH vì chưa đối chiếu được nội dung",
   "v4.1_refute_block_high": "Không được mức CAO vì có nguồn báo chí bác bỏ",
   "v4.1_refute_multi_source_cap": "Khóa ở mức THẤP vì có từ 2 nguồn báo chí độc lập bác bỏ",
-  source_lock: "Khóa ở mức THẤP vì tên miền bị cảnh báo, giả dạng báo chính thống hoặc dùng địa chỉ IP (Lớp 1)",
+  source_lock:
+    "Khóa ở mức THẤP vì tên miền bị cảnh báo, giả dạng báo chính thống, dùng địa chỉ IP hoặc đường link không tồn tại (Lớp 1)",
 };
+// Kết quả tải trang (layers.source.fetch_status, 10/12): trang chặn tải tự động / tạm lỗi thì người dùng có thể tự mở
+// link rồi dán tiêu đề + sapo; link không tồn tại thì KHÔNG nhận nội dung dán.
+const PASTE_OK = ["blocked", "unavailable"];
+const PASTED = "nguoi_dung_dan";
 
 // Thang /100 cho người dùng (backend vẫn tính 0–1). Điểm tổng và ngưỡng lấy NGUYÊN từ backend (overall.score_100,
 // overall.level_thresholds) nên giao diện không giữ bản sao ngưỡng nào; DEFAULT_LEVELS chỉ dự phòng cho backend cũ.
@@ -101,7 +106,10 @@ export default function App() {
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
   const [backendDown, setBackendDown] = useState(false);
+  const [lastUrl, setLastUrl] = useState(""); // URL của lần kiểm tra gần nhất, dùng khi dán nội dung thay cho trang
   const inflight = useRef(null);
+  const urlRef = useRef(null);
+  const textRef = useRef(null);
 
   useEffect(() => {
     fetch("/api/v1/health")
@@ -129,15 +137,40 @@ export default function App() {
     if (!health?.mock_scenarios?.[scenario]?.ap_dung?.includes(k)) setScenario("auto");
   }
 
-  async function submit(e) {
+  // Nút "Xóa" (10/12): xóa ô đang nhập cùng kết quả cũ rồi đặt con trỏ vào ô, để dán ngay link/văn bản mới.
+  function clearInput() {
+    inflight.current?.abort();
+    inflight.current = null;
+    setLoading(false);
+    setResult(null);
+    setError("");
+    if (inputType === "url") {
+      setUrl("");
+      urlRef.current?.focus();
+    } else {
+      setText("");
+      textRef.current?.focus();
+    }
+  }
+
+  function submit(e) {
     e.preventDefault();
+    if (inputType === "url") setLastUrl(url.trim());
+    run(inputType === "url" ? { input_type: "url", url: url.trim() } : { input_type: "text", text });
+  }
+
+  // Trang chặn tải tự động: gửi lại CÙNG đường link kèm tiêu đề + sapo người dùng dán (backend: source.use_pasted).
+  function submitPasted(pasted) {
+    run({ input_type: "url", url: lastUrl, text: pasted });
+  }
+
+  async function run(body) {
     inflight.current?.abort();
     const ctrl = new AbortController();
     inflight.current = ctrl;
     setLoading(true);
     setError("");
     setResult(null);
-    const body = inputType === "url" ? { input_type: "url", url: url.trim() } : { input_type: "text", text };
     const qs = health?.mock_mode ? `?mock_scenario=${encodeURIComponent(scenario)}` : "";
     try {
       const r = await fetch(`/api/v1/analyze${qs}`, {
@@ -204,28 +237,36 @@ export default function App() {
         </div>
 
         {inputType === "url" ? (
-          <input
-            type="url"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://..."
-            className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
-          />
+          <div className="relative">
+            <input
+              ref={urlRef}
+              type="url"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://..."
+              className="w-full rounded-md border border-stone-300 py-2 pl-3 pr-16 text-sm focus:border-stone-900 focus:outline-none"
+            />
+            {url && <ClearButton onClick={clearInput} label="Xóa đường link" className="top-1/2 -translate-y-1/2" />}
+          </div>
         ) : (
           <div>
-            <textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              rows={6}
-              placeholder={`Dán đoạn tin cần kiểm tra, kể cả tít báo hay tin một dòng (tối thiểu ${MIN_WORDS} từ)`}
-              className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
-            />
+            <div className="relative">
+              <textarea
+                ref={textRef}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                rows={6}
+                placeholder={`Dán đoạn tin cần kiểm tra, kể cả tít báo hay tin một dòng (tối thiểu ${MIN_WORDS} từ)`}
+                className="w-full rounded-md border border-stone-300 py-2 pl-3 pr-16 text-sm focus:border-stone-900 focus:outline-none"
+              />
+              {text && <ClearButton onClick={clearInput} label="Xóa văn bản" className="top-2" />}
+            </div>
             <p className={`mt-1 text-xs ${words >= MIN_WORDS ? "text-stone-500" : "text-red-600"}`}>
               {words} từ
               {words < MIN_WORDS
                 ? ` (cần tối thiểu ${MIN_WORDS} từ)`
                 : words < L2_MIN_WORDS
-                  ? ` · dưới ${L2_MIN_WORDS} từ nên hệ thống sẽ không đánh giá cách viết, chỉ đối chiếu nội dung`
+                  ? ` · dưới ${L2_MIN_WORDS} từ nên hệ thống sẽ không đánh giá được cách viết`
                   : ""}
             </p>
           </div>
@@ -263,7 +304,93 @@ export default function App() {
       {error && (
         <div className="mt-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>
       )}
-      {result && <Result r={result} />}
+      {result && <Result r={result} onPaste={submitPasted} />}
+    </div>
+  );
+}
+
+// Câu giải thích từ backend đánh dấu ý cần nhấn mạnh bằng **...** (overall.summary_marked, 10/12): in đậm phần đó.
+function Marked({ text }) {
+  return String(text || "")
+    .split(/\*\*(.+?)\*\*/g)
+    .map((part, i) =>
+      i % 2 ? (
+        <strong key={i} className="font-semibold text-stone-900">
+          {part}
+        </strong>
+      ) : (
+        part
+      )
+    );
+}
+
+// Lý do trên thẻ từng lớp: dòng cảnh báo tô đỏ đậm, dòng "Cách tính điểm" đậm (10/12).
+const reasonStyle = (x) =>
+  /^(Cảnh báo|Đường link không dẫn|Không tải được trang)/.test(x)
+    ? "font-medium text-red-800"
+    : /^Cách tính/.test(x)
+      ? "font-medium text-stone-900"
+      : "";
+
+function ClearButton({ onClick, label, className = "" }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={`${label} và kết quả cũ`}
+      className={`absolute right-2 rounded px-2 py-0.5 text-xs font-medium text-stone-600 hover:bg-stone-100 hover:text-stone-900 ${className}`}
+    >
+      Xóa
+    </button>
+  );
+}
+
+// Ô dán nội dung khi trang chặn tải tự động (10/12). Hệ thống không lách cơ chế chặn của báo: người dùng tự mở link,
+// tự xác nhận bài có tồn tại, rồi dán tiêu đề + sapo. Kết quả ghi rõ "nội dung do người dùng dán".
+function PasteFallback({ onSubmit }) {
+  const [t, setT] = useState("");
+  const n = countWords(t);
+  const ok = n >= L2_MIN_WORDS;
+  return (
+    <div className="mt-4 rounded-lg border-2 border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-950">
+      <p className="text-base font-semibold">Cách chấm tiếp bài này</p>
+      <ol className="mt-2 list-decimal space-y-1 pl-5 text-[13px] leading-relaxed">
+        <li>
+          <strong>Mở đường link bằng trình duyệt</strong> (Chrome, Edge…).
+        </li>
+        <li>
+          Nếu trình duyệt báo không tìm thấy trang:{" "}
+          <strong className="text-red-700">đừng dùng link này làm nguồn</strong>, vì nó không dẫn tới bài viết nào.
+        </li>
+        <li>
+          Nếu thấy bài viết: chép <strong>tiêu đề</strong> (dòng đầu) và <strong>đoạn mở đầu (sapo)</strong> của chính bài
+          đó rồi dán vào ô dưới. <strong>Không dán tin nhắn chuyển tiếp</strong> hay lời bình của người khác.
+        </li>
+      </ol>
+      <textarea
+        value={t}
+        onChange={(e) => setT(e.target.value)}
+        rows={4}
+        placeholder={"Tiêu đề bài viết\nĐoạn mở đầu (sapo) của bài"}
+        className="mt-2 w-full rounded-md border border-sky-300 bg-white px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
+      />
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <span className={`text-xs ${ok ? "text-sky-900" : "text-red-700"}`}>
+          {n} từ{ok ? "" : ` (cần tối thiểu ${L2_MIN_WORDS} từ để chấm cách viết)`}
+        </span>
+        <button
+          type="button"
+          disabled={!ok}
+          onClick={() => onSubmit(t)}
+          className="rounded-md bg-stone-900 px-3 py-1.5 text-xs font-medium text-white disabled:cursor-not-allowed disabled:bg-stone-400"
+        >
+          Chấm với nội dung đã dán
+        </button>
+      </div>
+      <p className="mt-1 text-[11px] text-sky-900">
+        Lớp 1 chấm theo tên miền (không xét tác giả, ngày đăng vì hệ thống không đọc được trang); Lớp 2 chấm phần bạn dán.
+      </p>
     </div>
   );
 }
@@ -321,7 +448,7 @@ function Breakdown({ r }) {
         ))}
         <li className="border-t border-stone-200 pt-0.5">Cộng: {raw100} điểm</li>
         {o.caps_applied.map((c) => (
-          <li key={c} className="text-stone-600">
+          <li key={c} className="font-medium text-amber-800">
             {CAPS_VI[c] || c}
             {shown < raw100 ? (
               <>
@@ -340,10 +467,16 @@ function Breakdown({ r }) {
   );
 }
 
-function Result({ r }) {
+function Result({ r, onPaste }) {
   const o = r.overall;
   const shares = weightShares(o);
   const m = r.extracted_metadata || {};
+  const src = r.layers.source;
+  const deadLink = src.source_lock_reason === "dead_link";
+  const pasted = m.sapo_source === PASTED;
+  const askPaste = r.input_type === "url" && PASTE_OK.includes(src.fetch_status) && !pasted && !src.source_lock_reason;
+  // Không đọc được trang và người dùng chưa dán nội dung: lớp nào lỗi là do thiếu trang, không phải lỗi phần mềm.
+  const pageUnread = r.input_type === "url" && !!src.fetch_status && src.fetch_status !== "ok" && !pasted;
   const meta = [m.title, m.domain, m.publish_date, m.author && `Tác giả: ${m.author}`].filter(Boolean);
   const shown = final100(o);
   const levels = o.level_thresholds?.high ? o.level_thresholds : DEFAULT_LEVELS;
@@ -367,9 +500,14 @@ function Result({ r }) {
               <span className="text-base font-normal text-stone-500">/100</span>
             </span>
           )}
-          {o.content_unverified && (
+          {o.content_unverified && !deadLink && (
             <span className="rounded-full border border-amber-400 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
               {o.unverified_badge_vi}
+            </span>
+          )}
+          {pasted && (
+            <span className="rounded-full border border-sky-300 bg-sky-50 px-3 py-1 text-xs font-medium text-sky-900">
+              Nội dung do người dùng dán
             </span>
           )}
           {o.override_triggered && (
@@ -379,12 +517,15 @@ function Result({ r }) {
           )}
           {o.source_lock_triggered && (
             <span className="rounded-full border border-red-400 bg-red-50 px-3 py-1 text-xs font-medium text-red-800">
-              Nguồn đăng tải đáng ngờ
+              {deadLink ? "Đường link không tồn tại" : "Nguồn đăng tải đáng ngờ"}
             </span>
           )}
         </div>
         {shown !== null && <ScoreBar value={shown} levels={levels} />}
-        <p className="mt-3 text-sm leading-relaxed text-stone-700">{o.summary_explanation}</p>
+        <p className="mt-3 text-[15px] leading-relaxed text-stone-700">
+          <Marked text={o.summary_marked ?? o.summary_explanation} />
+        </p>
+        {askPaste && <PasteFallback onSubmit={onPaste} />}
         {o.score !== null && <Breakdown r={r} />}
         {meta.length > 0 && <p className="mt-3 text-xs text-stone-500">{meta.join(" · ")}</p>}
         <details className="mt-3 text-xs text-stone-500">
@@ -417,23 +558,34 @@ function Result({ r }) {
 
       <div className="grid gap-3 sm:grid-cols-2">
         {Object.entries(r.layers).map(([k, layer]) => (
-          <LayerCard key={k} name={LAYER_NAME[k]} note={LAYER_NOTE[k]} layer={layer} share={shares[k]} />
+          <LayerCard
+            key={k}
+            name={LAYER_NAME[k]}
+            note={LAYER_NOTE[k]}
+            layer={layer}
+            share={shares[k]}
+            pageUnread={pageUnread}
+          />
         ))}
       </div>
     </section>
   );
 }
 
-function LayerCard({ name, note, layer, share }) {
+function LayerCard({ name, note, layer, share, pageUnread }) {
   const active = layer.status === "scored";
   // Lớp chưa viết (backend trả error "Chưa cài đặt: ...") hiện là "Chưa triển khai" thay vì "Lỗi" khi demo (06/12).
   const notBuilt = layer.status === "error" && (layer.reasons[0] || "").startsWith("Chưa cài đặt");
+  // Lớp 1/2 không chạy được vì không đọc được trang: không phải lỗi phần mềm, đừng hiện "Lỗi / chưa cài" (10/12).
+  const unread = layer.status === "error" && !notBuilt && pageUnread;
   const reasons = notBuilt ? ["Thuộc giai đoạn kiểm tra nội dung, chưa có trong bản demo hiện tại"] : layer.reasons;
   return (
     <div className={`rounded-xl border bg-white p-4 shadow-sm ${active ? "border-stone-200" : "border-dashed border-stone-300"}`}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">{name}</h3>
-        <span className="text-xs text-stone-500">{notBuilt ? "Chưa triển khai" : STATUS_VI[layer.status]}</span>
+        <span className="text-xs text-stone-500">
+          {notBuilt ? "Chưa triển khai" : unread ? "Chưa đọc được trang" : STATUS_VI[layer.status]}
+        </span>
       </div>
       {note && <p className="text-[11px] text-stone-500">{note}</p>}
       <div className="mt-1 flex items-baseline gap-2">
@@ -462,7 +614,9 @@ function LayerCard({ name, note, layer, share }) {
       )}
       <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-stone-700">
         {reasons.map((x, i) => (
-          <li key={i}>{x}</li>
+          <li key={i} className={reasonStyle(x)}>
+            {x}
+          </li>
         ))}
       </ul>
       {layer.evidences.length > 0 && (

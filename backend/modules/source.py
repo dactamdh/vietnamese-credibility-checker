@@ -17,6 +17,17 @@ analyze(): chấm nguồn theo rubric DỰ THẢO (chuyên gia đặt, chưa h�
   http: chỉ ghi chú (APWG: 58% trang lừa đảo đã dùng HTTPS từ quý 1/2019, có HTTPS không chứng minh điều gì)
 Nguyên tắc: Lớp 1 chỉ CỘNG điểm khi tải được bài (link bịa trên tên miền báo thật trả 404, không được hưởng điểm nhóm
 A); tên miền bị cảnh báo / giả dạng thì vẫn bị chấm thấp dù không tải được trang.
+10/12 - phân loại lỗi tải trang (FetchError.kind), vì "không tải được" gồm 2 chuyện ngược nhau:
+  dead        đã XÁC NHẬN không có bài: HTTP 404/410, chuyển về trang chủ / trang 404, tên miền không tồn tại (trong khi
+              mạng vẫn chạy). Đây là một PHÁT HIỆN chứ không phải thiếu dữ liệu: link bịa (vd do AI tạo ra) rơi vào đây
+              -> 10 điểm + khóa nguồn (mức THẤP), giải thích rõ cho người dùng.
+  blocked     trang có thể tồn tại nhưng chặn tải tự động (HTTP 401/403/429/451, trang chờ chống bot, trang chỉ chạy bằng
+              JavaScript như laodong.vn). Hệ thống KHÔNG lách cơ chế chặn; người dùng tự mở link bằng trình duyệt rồi dán
+              tiêu đề + sapo (use_pasted) -> Lớp 1 chấm theo tên miền (không xét tác giả, ngày đăng), Lớp 2 chấm nội dung dán.
+  unavailable lỗi tạm thời / không đọc được: quá thời gian, máy chủ lỗi 5xx, mất mạng, không phải trang HTML. Như blocked.
+  unsafe      địa chỉ bị từ chối vì an toàn (IP nội bộ, giao thức lạ): không tải, không nhận nội dung dán.
+  not_article đường link trỏ tới ảnh, video, âm thanh... không phải bài viết: không nhận nội dung dán. Riêng tệp PDF
+              (báo cáo, văn bản) tính là unavailable để người dùng dán tiêu đề + đoạn đầu.
 """
 import ipaddress
 import os
@@ -48,15 +59,45 @@ CHEAP_TLD_PTS = -5
 LOCKED_SCORE, CONTAINED_SCORE = 10, 25
 BAND = {"A": "tin_cay", "B": "trung_tinh", "unknown": "trung_tinh"}
 LOCK_CALC = {"warned_domain": "tên miền thuộc nhóm D", "impersonation": "tên miền giả dạng báo trong danh sách",
-             "ip_address": "link dùng địa chỉ IP"}
+             "ip_address": "link dùng địa chỉ IP", "dead_link": "đường link không dẫn tới bài viết nào"}
+
+
+FETCH_KINDS = ("dead", "blocked", "unavailable", "unsafe", "not_article")
+PASTE_OK = ("blocked", "unavailable")      # các trường hợp được dán nội dung thay cho trang (xem use_pasted)
+PASTED = "nguoi_dung_dan"                  # giá trị sapo_source khi tiêu đề + sapo do người dùng dán
+PASTED_SAPO_MAX_WORDS = 150                # như MAX_SAPO_WORDS của page_extract
+PASTED_TITLE_MAX_WORDS = 40                # dán cả đoạn trên 1 dòng: tiêu đề chỉ lấy câu đầu, tối đa 40 từ
+PASTED_TITLE_MIN_WORDS = 5                 # câu đầu ngắn hơn thế không phải tiêu đề (vd dòng bắt đầu bằng "TP. HCM")
+
+
+ABBREV_MIXED = {"ThS", "Ths", "Tp", "Bs", "Ts", "Gs"}     # viết tắt không viết hoa toàn bộ
+
+
+def _sentence_end(word: str) -> bool:
+    """Từ kết thúc câu. Không tính chữ viết tắt có dấu chấm: viết hoa toàn bộ và ngắn ('TP.', 'TS.', 'PGS.', 'Q.'),
+    viết tắt quen dùng ('ThS.', 'Tp.'), hoặc có dấu chấm ở giữa ('T.Ư.'). Từ thường ('tới.') và số ('1.') vẫn là hết câu.
+    Đánh đổi chấp nhận được: câu kết thúc bằng chữ viết hoa ngắn ('...tại VN.') không bị cắt ở đó, tiêu đề dài hơn một
+    chút (vẫn tối đa 40 từ)."""
+    if not word.endswith((".", "?", "!", ":")):
+        return False
+    if not word.endswith("."):
+        return True
+    core = word.rstrip(".")
+    abbrev = "." in core or core in ABBREV_MIXED or (core.isalpha() and core.isupper() and len(core) <= 4)
+    return not abbrev
+DEAD_LINK_NOTE = ("Đường link không dẫn tới bài viết nào: có thể link bị bịa (ví dụ do AI tạo ra), bài đã bị gỡ, hoặc "
+                  "link bị gõ sai")
 
 
 class FetchError(Exception):
-    """Lý do không tải được trang, viết sẵn cho người đọc. final_url = địa chỉ cuối cùng đã tới (sau chuyển hướng)."""
+    """Lý do không tải được trang, viết sẵn cho người đọc. final_url = địa chỉ cuối cùng đã tới (sau chuyển hướng).
+    kind: 'dead' | 'blocked' | 'unavailable' | 'unsafe' | 'not_article' (xem đầu file); 'dns' chỉ dùng nội bộ trong
+    _download."""
 
-    def __init__(self, message: str, final_url: str | None = None):
+    def __init__(self, message: str, final_url: str | None = None, kind: str = "unavailable"):
         super().__init__(message)
         self.final_url = final_url
+        self.kind = kind
 
 
 @dataclass
@@ -68,12 +109,40 @@ class Raw:
 
 
 # ---------------- Tải trang ----------------
+# Lỗi DNS tạm thời (máy chủ tên miền không trả lời kịp): không được kết luận tên miền không tồn tại.
+TEMP_DNS_ERRNO = {getattr(socket, "EAI_AGAIN", -3), 11002}     # 11002 = WSATRY_AGAIN trên Windows
+# Tên miền chắc chắn tồn tại, dùng để phân biệt "tên miền không tồn tại" với "máy đang mất mạng"
+DNS_PROBE_HOSTS = ("vnnic.vn", "google.com")
+
+
 def _resolve(host: str) -> list[str]:
     try:
         return sorted({ai[4][0] for ai in socket.getaddrinfo(host, None)})
-    except (socket.gaierror, UnicodeError):
-        raise FetchError(f"Không phân giải được tên miền {host}: tên miền không tồn tại, đã ngừng hoạt động, hoặc "
-                         "máy đang mất mạng") from None
+    except UnicodeError:
+        raise FetchError(f"Tên miền {host} không hợp lệ", kind="dead") from None
+    except socket.gaierror as e:
+        kind = "unavailable" if e.errno in TEMP_DNS_ERRNO else "dns"
+        raise FetchError(f"Máy chủ tên miền không trả lời cho {host}; thử lại sau", kind=kind) from None
+
+
+def _dns_works() -> bool:
+    for h in DNS_PROBE_HOSTS:
+        try:
+            if _resolve(h):
+                return True
+        except FetchError:
+            continue
+    return False
+
+
+def _dns_verdict(host: str) -> FetchError:
+    """Không phân giải được tên miền: chỉ kết luận 'không tồn tại' khi tên miền kiểm tra vẫn phân giải được. Máy demo mất
+    mạng thì mọi tên miền đều lỗi, không được đổ cho đường link là link bịa."""
+    if _dns_works():
+        return FetchError(f"Tên miền {host} không tồn tại hoặc không có trang web (không phân giải được, trong khi mạng "
+                          "vẫn hoạt động bình thường)", kind="dead")
+    return FetchError(f"Không phân giải được tên miền {host} và cả tên miền kiểm tra: máy có thể đang mất mạng",
+                      kind="unavailable")
 
 
 def is_public(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -93,7 +162,7 @@ def _check_public(host: str) -> None:
     except ValueError:
         ips = [ipaddress.ip_address(a.split("%")[0]) for a in _resolve(host)]
     if not all(is_public(ip) for ip in ips):
-        raise FetchError("Đường link trỏ vào địa chỉ nội bộ; hệ thống không tải các địa chỉ này")
+        raise FetchError("Đường link trỏ vào địa chỉ nội bộ; hệ thống không tải các địa chỉ này", kind="unsafe")
 
 
 def _hop(url: str) -> Raw:
@@ -115,12 +184,14 @@ def _download(url: str) -> Raw:
         p = urlparse(cur)
         try:
             if p.scheme not in ("http", "https") or not p.hostname:
-                raise FetchError("Trang chuyển hướng tới địa chỉ không phải trang web (http/https)")
+                raise FetchError("Trang chuyển hướng tới địa chỉ không phải trang web (http/https)", kind="unsafe")
             _check_public(p.hostname)
             raw = _hop(cur)
         except FetchError as e:
+            if e.kind == "dns":
+                e = _dns_verdict(p.hostname)
             e.final_url = cur
-            raise
+            raise e from None
         except requests.Timeout:
             raise FetchError("Trang không phản hồi kịp (quá thời gian chờ)", cur) from None
         except requests.exceptions.SSLError:
@@ -155,16 +226,18 @@ def _download_with_deadline(url: str) -> Raw:
 
 def _check_response(raw: Raw) -> None:
     if raw.status in (404, 410):
-        raise FetchError(f"Trang không tồn tại (HTTP {raw.status}): link có thể bị gõ sai, bài đã bị gỡ, hoặc là link "
-                         "bịa", raw.url)
-    if raw.status in (401, 403, 429):
-        raise FetchError(f"Trang chặn truy cập tự động (HTTP {raw.status})", raw.url)
+        raise FetchError(f"Trang không tồn tại (HTTP {raw.status})", raw.url, kind="dead")
+    if raw.status in (401, 403, 429, 451):
+        raise FetchError(f"Trang chặn truy cập tự động (HTTP {raw.status})", raw.url, kind="blocked")
     if raw.status >= 400:
         raise FetchError(f"Máy chủ của trang trả lỗi HTTP {raw.status}", raw.url)
     ctype = raw.headers.get("content-type", "").lower()
     head = raw.content.lstrip()[:300].lower()
     if ctype and "html" not in ctype and not head.startswith((b"<!doctype html", b"<html")):
-        raise FetchError(f"Đường link không phải trang web (loại nội dung: {ctype.split(';')[0]})", raw.url)
+        kind = ctype.split(";")[0].strip()
+        if kind == "application/pdf" or head.startswith(b"%pdf"):
+            raise FetchError("Đường link là tệp PDF; hệ thống chưa đọc được tệp PDF", raw.url)   # dán được
+        raise FetchError(f"Đường link không phải bài viết (loại nội dung: {kind})", raw.url, kind="not_article")
 
 
 # Trang chờ chống bot / trang chỉ chạy bằng JavaScript: HTTP 200 nhưng không có bài để đọc
@@ -183,12 +256,12 @@ def soft_404(orig_url: str, final_url: str, title: str | None) -> str | None:
     bịa trên tên miền báo thật vẫn được 90 điểm nhóm A. Tiêu đề chỉ xét khi ngắn (<= 8 từ) để không bắt nhầm tít thật
     kiểu 'Cảnh sát vẫn không tìm thấy nghi phạm'."""
     if urlparse(orig_url).path not in ("", "/") and urlparse(final_url).path in ("", "/"):
-        return "Link bài viết bị chuyển về trang chủ: bài có thể không tồn tại hoặc đã bị gỡ"
+        return "Link bài viết bị chuyển về trang chủ của báo"
     # chạy thật 07/12: vnexpress.net chuyển bài không tồn tại sang /404.html, tiêu đề vẫn là tên báo
     if SOFT_404_PATH.search(urlparse(final_url).path):
-        return "Link bài viết bị chuyển sang trang báo lỗi 404: bài có thể không tồn tại hoặc đã bị gỡ"
+        return "Link bài viết bị chuyển sang trang báo lỗi 404"
     if title and count_words(title) <= 8 and SOFT_404_TITLE.search(title):
-        return f"Trang hiện thông báo không tìm thấy bài (tiêu đề: “{title}”): bài có thể không tồn tại hoặc đã bị gỡ"
+        return f"Trang hiện thông báo không tìm thấy bài (tiêu đề: “{title}”)"
     return None
 
 
@@ -205,14 +278,37 @@ def fetch(ctx: AnalysisContext) -> None:
     page = page_extract.extract(raw.content, raw.url)
     why = soft_404(ctx.url, raw.url, page.title)
     if why:
-        raise FetchError(why, raw.url)
+        raise FetchError(why, raw.url, kind="dead")
     # Không chỉ xét "không có tiêu đề và thân bài": trang dựng bằng JavaScript thường vẫn có <title> là tên báo.
     if (page.title and CHALLENGE_TITLE.search(page.title)) or (
             not page.sapo and count_words(page.text) < MIN_READABLE_WORDS):
-        raise FetchError("Trang không có nội dung đọc được (có thể cần JavaScript hoặc chặn tải tự động)", raw.url)
+        raise FetchError("Trang không có nội dung đọc được (có thể cần JavaScript hoặc chặn tải tự động)", raw.url,
+                         kind="blocked")
     ctx.text, ctx.title, ctx.sapo, ctx.sapo_source = page.text, page.title, page.sapo, page.sapo_source
-    ctx.author = page_extract.clean_author(page.author, domain_check.parse_host(raw.url).label)
+    ctx.author = page_extract.clean_author(page.author, domain_check.parse_host(raw.url).label,
+                                             page.site_name)
     ctx.publish_date = page.date
+
+
+def use_pasted(ctx: AnalysisContext, pasted: str) -> None:
+    """Trang chặn tải tự động / tạm không đọc được (PASTE_OK): người dùng tự mở link bằng trình duyệt rồi dán tiêu đề
+    (dòng đầu) và sapo (các dòng sau, cắt ở PASTED_SAPO_MAX_WORDS từ). Lớp 1 chấm theo tên miền, Lớp 2 chấm phần dán;
+    kết quả ghi rõ nội dung do người dùng dán. Không dùng cho link 'dead': link không tồn tại thì không có bài để dán, và
+    nhận nội dung dán ở đây sẽ mở lại đúng lỗ hổng link bịa (người dùng dán tin nhắn chuyển tiếp thay cho bài)."""
+    lines = [ln.strip() for ln in (pasted or "").splitlines() if ln.strip()]
+    if not lines:
+        return
+    first = lines[0].split()
+    if len(first) > PASTED_TITLE_MAX_WORDS:
+        # dán cả đoạn trên 1 dòng (không xuống dòng): tiêu đề = câu đầu (tối đa 40 từ), phần còn lại dồn sang sapo
+        cut = next((i + 1 for i, w in enumerate(first[:PASTED_TITLE_MAX_WORDS])
+                    if i + 1 >= PASTED_TITLE_MIN_WORDS and _sentence_end(w)), PASTED_TITLE_MAX_WORDS)
+        lines = [" ".join(first[:cut]), " ".join(first[cut:])] + lines[1:]
+    ctx.title = lines[0]
+    rest = " ".join(lines[1:]).split()
+    ctx.sapo = " ".join(rest[:PASTED_SAPO_MAX_WORDS]) or None
+    ctx.text = "\n".join(lines)
+    ctx.sapo_source = PASTED
 
 
 def _dump(raw: Raw) -> None:
@@ -288,6 +384,8 @@ def analyze(ctx: AnalysisContext, today: date | None = None) -> SourceResult:
     lock = ("warned_domain" if group == "D" else "ip_address" if any(f.kind == "ip" for f in strong)
             else "impersonation" if strong else None)
     page_ok = ctx.fetch_error is None
+    fetch_status = "ok" if page_ok else (ctx.fetch_kind if ctx.fetch_kind in FETCH_KINDS else "unavailable")
+    pasted = not page_ok and ctx.sapo_source == PASTED
 
     reasons = [r for r in [_group_line(h, entry)] if r] + [f.message for f in flags]
     orig = domain_check.parse_host(ctx.url)
@@ -295,10 +393,19 @@ def analyze(ctx: AnalysisContext, today: date | None = None) -> SourceResult:
         reasons.append(f"Link chuyển hướng từ {orig.registered} sang {h.registered}; Lớp 1 chấm tên miền đích")
     if not page_ok:
         reasons.append(f"Không tải được trang: {ctx.fetch_error}")
-        if lock is None and not contained:
+        if fetch_status == "dead":
+            # Link không tồn tại là một phát hiện (10/12): khóa ở THẤP. Tên miền bị cảnh báo / giả dạng vẫn ưu tiên.
+            reasons.append(DEAD_LINK_NOTE)
+            lock = lock or "dead_link"
+        elif pasted:
+            reasons.append("Tiêu đề và sapo do người dùng dán sau khi tự mở link (trang chặn tải tự động hoặc tạm không "
+                           "đọc được); hệ thống chưa tự xác minh được bài viết nên Lớp 1 chỉ chấm theo tên miền, không xét "
+                           "tác giả và ngày đăng")
+        elif lock is None and not contained:
             reasons.append("Lớp 1 chỉ cộng điểm nguồn khi tải được bài viết, để link bịa trên tên miền thật không được "
                            "hưởng điểm của tên miền đó")
-            return SourceResult(status=LayerStatus.error, reasons=reasons, domain_group=group)
+            return SourceResult(status=LayerStatus.error, reasons=reasons, domain_group=group,
+                                fetch_status=fetch_status)
 
     if lock:
         score, band = LOCKED_SCORE, "canh_bao"
@@ -309,16 +416,17 @@ def analyze(ctx: AnalysisContext, today: date | None = None) -> SourceResult:
         calc = f"nghi giả dạng (tên miền chứa tên báo) → {CONTAINED_SCORE} điểm"
     else:
         parts = [(f"nhóm {group}" if group != "unknown" else "chưa phân loại", BASE[group])]
-        if ctx.author:
-            reasons.append(f"Có tên tác giả: {ctx.author}")
-            parts.append(("có tác giả", AUTHOR_PTS))
-        else:
-            reasons.append("Không tìm thấy tên tác giả trên trang")
-        if ctx.publish_date:
-            reasons.append(f"Có ngày đăng: {_fmt_date(ctx.publish_date)}")
-            parts.append(("có ngày đăng", DATE_PTS))
-        else:
-            reasons.append("Không tìm thấy ngày đăng trên trang")
+        if page_ok:     # nội dung dán: không đọc được trang nên không xét tác giả / ngày đăng (lý do đã ghi ở trên)
+            if ctx.author:
+                reasons.append(f"Có tên tác giả: {ctx.author}")
+                parts.append(("có tác giả", AUTHOR_PTS))
+            else:
+                reasons.append("Không tìm thấy tên tác giả trên trang")
+            if ctx.publish_date:
+                reasons.append(f"Có ngày đăng: {_fmt_date(ctx.publish_date)}")
+                parts.append(("có ngày đăng", DATE_PTS))
+            else:
+                reasons.append("Không tìm thấy ngày đăng trên trang")
         if group == "unknown":
             line, pts = _age_part(h, today)
             reasons.append(line)
@@ -334,4 +442,4 @@ def analyze(ctx: AnalysisContext, today: date | None = None) -> SourceResult:
         reasons.append("Trang dùng http (không mã hóa): chỉ ghi chú, không tính điểm")
     reasons.append(f"Cách tính điểm nguồn (dự thảo): {calc}")
     return SourceResult(status=LayerStatus.scored, score=round(score / 100, 2), band=band, domain_group=group,
-                        source_lock_reason=lock, reasons=reasons)
+                        source_lock_reason=lock, fetch_status=fetch_status, reasons=reasons)

@@ -191,3 +191,25 @@ def test_group_a_at_100_side_effects_recorded():
     o = combine(L(src=1.0, lang=0.30, group="A"), CFG)
     assert o.score_raw == pytest.approx(0.689, abs=1e-3) and o.trust_level == TrustLevel.MEDIUM
     assert "thẩm quyền" not in o.summary_explanation        # Lớp 2 cảnh báo: không được nói "trình bày trung tính"
+
+
+
+@pytest.mark.parametrize("lock_on", [True, False])
+def test_dead_link_message_does_not_depend_on_lock_setting(lock_on):
+    layers = Layers(source=SourceResult(status=S, score=0.1, band="canh_bao", source_lock_reason="dead_link",
+                                        fetch_status="dead", reasons=["Không tải được trang: Trang không tồn tại (HTTP 404)"]),
+                    language=LanguageResult(status=NA), factcheck=FactcheckResult(status=NM),
+                    crosssource=CrossSourceResult(status=NM))
+    o = combine(layers, ScoringConfig(tau_l3=0.85, source_lock=lock_on))
+    assert o.trust_level == TrustLevel.LOW and o.score_100 == 10
+    assert o.summary_explanation.startswith("Không tìm thấy bài viết tại đường link này: trang không tồn tại (HTTP 404).")
+
+
+
+def test_marked_summary_matches_plain_text():
+    """10/12: summary_marked = cùng câu, có **...** quanh kết luận / việc nên làm; summary_explanation không có dấu."""
+    from backend.scoring import plain
+    for layers in (L(src=1.0, lang=0.95, group="A"), L(src=0.1, lang=0.9, lock="impersonation"), L(lang=0.8), L()):
+        o = combine(layers, CFG)
+        assert "**" in o.summary_marked and "**" not in o.summary_explanation
+        assert plain(o.summary_marked) == o.summary_explanation

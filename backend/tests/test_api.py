@@ -196,3 +196,83 @@ def test_real_mode_impersonating_domain_is_low_even_if_unreachable(client, monke
     o = j["overall"]
     assert j["layers"]["source"]["source_lock_reason"] == "impersonation"
     assert o["trust_level"] == "LOW" and o["source_lock_triggered"] and "giả dạng" in o["summary_explanation"]
+
+
+def test_short_text_real_mode_says_why(client, monkeypatch):
+    """Ca demo 09/12: văn bản 9 từ, Lớp 3/4 chưa có -> nêu cả lý do 'quá ngắn' lẫn 'chưa triển khai'."""
+    from backend import config
+    monkeypatch.setattr(config, "MOCK_MODE", False)
+    msg = post(client, {"input_type": "text", "text": "Phạm Nhật Vượng là người giàu nhất Việt Nam"}).json()[
+        "overall"]["summary_explanation"]
+    assert "văn bản quá ngắn" in msg and "chưa triển khai hoặc đang lỗi" in msg and "chưa được cài đặt" not in msg
+
+
+# ---------------- Link không tồn tại / trang chặn tải tự động (10/12) ----------------
+PASTED = ("El Nino rất mạnh trong 3 tháng tới, dự báo xu thế bão và áp thấp nhiệt đới\n"
+          "Trung tâm Dự báo khí tượng thủy văn quốc gia cho biết El Nino có thể đạt cường độ mạnh trong 3 tháng tới.")
+
+
+def _http(monkeypatch, status=200, body=b""):
+    from backend import config
+    from backend.modules import source
+    monkeypatch.setattr(config, "MOCK_MODE", False)
+    monkeypatch.setattr(source, "_resolve", lambda host: ["93.184.216.34"])
+    monkeypatch.setattr(source, "_hop", lambda url: source.Raw(status, {"content-type": "text/html"}, body, url))
+
+
+def test_real_mode_dead_link_is_low_with_clear_message(client, monkeypatch):
+    _http(monkeypatch, 404)
+    j = post(client, {"input_type": "url", "url": "https://vnexpress.net/bai-do-ai-bia-123.html"}).json()
+    l1, l2, o = j["layers"]["source"], j["layers"]["language"], j["overall"]
+    assert l1["source_lock_reason"] == "dead_link" and l1["fetch_status"] == "dead" and l1["score"] == 0.1
+    assert l2["status"] == "not_applicable" and "không dẫn tới bài viết" in l2["reasons"][0]
+    assert o["trust_level"] == "LOW" and o["score_100"] == 10 and o["source_lock_triggered"]
+    assert o["summary_explanation"].startswith("Không tìm thấy bài viết tại đường link này: trang không tồn tại (HTTP 404).")
+    assert "AI" in o["summary_explanation"]
+
+
+def test_real_mode_blocked_page_asks_for_paste_then_scores(client, monkeypatch):
+    _http(monkeypatch, 403)
+    url = "https://laodong.vn/moi-truong/el-nino-rat-manh-1803716.ldo"
+    j = post(client, {"input_type": "url", "url": url}).json()
+    assert j["overall"]["trust_level"] == "INSUFFICIENT_EVIDENCE" and j["layers"]["source"]["fetch_status"] == "blocked"
+    assert "dán tiêu đề và sapo" in j["overall"]["summary_explanation"]
+    j = post(client, {"input_type": "url", "url": url, "text": PASTED}).json()
+    l1, m, o = j["layers"]["source"], j["extracted_metadata"], j["overall"]
+    assert l1["status"] == "scored" and l1["score"] == 0.9 and l1["fetch_status"] == "blocked"
+    assert m["sapo_source"] == "nguoi_dung_dan" and m["title"].startswith("El Nino rất mạnh")
+    assert o["trust_level"] == "MEDIUM" and o["score_100"] <= 69
+
+
+def test_pasted_text_never_rescues_a_dead_link(client, monkeypatch):
+    """Link không tồn tại: không nhận nội dung dán (người dùng có thể dán nhầm tin nhắn chuyển tiếp thay cho bài)."""
+    _http(monkeypatch, 404)
+    j = post(client, {"input_type": "url", "url": "https://vnexpress.net/bai-bia.html", "text": PASTED}).json()
+    assert j["layers"]["source"]["source_lock_reason"] == "dead_link" and j["overall"]["trust_level"] == "LOW"
+    assert j["extracted_metadata"]["sapo_source"] is None
+
+
+def test_pasted_text_ignored_when_page_loads(client, monkeypatch):
+    _http(monkeypatch, 200, HTML)
+    j = post(client, {"input_type": "url", "url": "https://tuoitre.vn/bai-mau.htm", "text": PASTED}).json()
+    assert j["extracted_metadata"]["sapo_source"] == "the_sapo" and j["layers"]["source"]["fetch_status"] == "ok"
+
+
+def test_url_with_too_short_paste_rejected(client):
+    r = post(client, {"input_type": "url", "url": "https://laodong.vn/a.ldo", "text": "ba từ thôi"})
+    assert r.status_code == 422 and "tối thiểu" in r.text
+
+
+
+@pytest.mark.parametrize("status,ip,l2_status", [(404, "93.184.216.34", "not_applicable"), (200, "10.0.0.5", "error")])
+def test_refused_paste_does_not_leak_into_context(client, monkeypatch, status, ip, l2_status):
+    """Link 404 / IP nội bộ kèm văn bản dán: đoạn dán bị bỏ hẳn, không lọt vào word_count hay Lớp 2 (sau này Lớp 3/4)."""
+    _http(monkeypatch, status)
+    from backend.modules import source
+    monkeypatch.setattr(source, "_resolve", lambda host: [ip])
+    j = post(client, {"input_type": "url", "url": "https://vnexpress.net/bai-bia.html", "text": PASTED}).json()
+    m, l2 = j["extracted_metadata"], j["layers"]["language"]
+    assert m["word_count"] is None and m["sapo_source"] is None and m["title"] is None
+    assert l2["status"] == l2_status
+    if l2_status == "error":
+        assert l2["reasons"][0].startswith("Chưa lấy được nội dung trang")

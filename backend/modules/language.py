@@ -182,6 +182,9 @@ def analyze(ctx: AnalysisContext) -> LanguageResult:
         scope = "title_and_sapo"
         text = ". ".join(p.strip() for p in (ctx.title, ctx.sapo) if p and p.strip())
         if not text:
+            if ctx.fetch_kind == "dead":
+                return LanguageResult(status=LayerStatus.not_applicable, analyzed_scope=scope, reasons=[
+                    "Đường link không dẫn tới bài viết nào nên không có nội dung để chấm cách viết"])
             if not (ctx.text or "").strip():  # tải trang thất bại / Lớp 1 chưa chạy: là lỗi, không phải "không áp dụng"
                 return LanguageResult(status=LayerStatus.error, analyzed_scope=scope,
                                       reasons=["Chưa lấy được nội dung trang nên chưa chấm được cách viết"])
@@ -209,7 +212,9 @@ def analyze(ctx: AnalysisContext) -> LanguageResult:
     reasons += style_reasons(text, used_in_model=with_style)
     if scope == "title_and_sapo":
         reasons.append("Chỉ chấm tiêu đề và sapo, không chấm toàn bài"
-                       + ("; trang không có sapo riêng nên dùng đoạn mở đầu bài" if ctx.sapo_source == "doan_dau" else ""))
+                       + {"doan_dau": "; trang không có sapo riêng nên dùng đoạn mở đầu bài",
+                          "nguoi_dung_dan": "; tiêu đề và sapo do người dùng dán vì hệ thống không tự đọc được trang"
+                          }.get(ctx.sapo_source, ""))
     score = round(1.0 - p, 4)
     return LanguageResult(status=LayerStatus.scored, score=score, band=l2_band(score), reasons=reasons,
                           analyzed_scope=scope)

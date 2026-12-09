@@ -4,7 +4,7 @@ Hệ thống hỗ trợ đánh giá độ tin cậy thông tin tiếng Việt: 3
 (Nguồn, Ngôn ngữ, Kiểm chứng, Đối chiếu chéo), trả về điểm + bằng chứng, không phán quyết thật/giả.
 Thiết kế: tài liệu chốt v4.
 
-## Trạng thái (Tuần 2, cập nhật 07/12/2026)
+## Trạng thái (Tuần 2, cập nhật 10/12/2026)
 
 | Thành phần | Trạng thái |
 |---|---|
@@ -14,7 +14,7 @@ Thiết kế: tài liệu chốt v4.
 | `modules/stance.py` Bậc 1 (luật đầu tiêu đề) | Xong, có test |
 | `rss/` (find_rss, collector, backup_db): thu tin có điều kiện, robots.txt, chống trùng, báo cáo chất lượng | Xong, có test; đang thu thật |
 | `modules/language.py` + `train_l2.py` (Lớp 2: TF-IDF + LR hiệu chuẩn trên ReINTEL) | Đã chạy thật: AUC 0,865 (20% bài mới nhất); [2c] đã chốt 05/12 (không đưa dấu hiệu trình bày vào mô hình); chờ [5] tin RSS |
-| `modules/source.py` + `utils/domain_check.py`, `page_extract.py`, `rdap.py` (Lớp 1: tải trang an toàn, tiêu đề/sapo/tác giả/ngày, nhóm tên miền A/B/D, phát hiện giả dạng, tuổi tên miền qua RDAP) | Xong, có test; đã chạy thử 26 URL thật (07/12); rubric dự thảo |
+| `modules/source.py` + `utils/domain_check.py`, `page_extract.py`, `rdap.py` (Lớp 1: tải trang an toàn, tiêu đề/sapo/tác giả/ngày, nhóm tên miền A/B/D, phát hiện giả dạng, tuổi tên miền qua RDAP) | Xong, có test; đã chạy thử 26 URL thật (07/12); rubric dự thảo; 10/12: link không tồn tại bị chấm THẤP, trang chặn tải tự động nhận tiêu đề + sapo do người dùng dán |
 | `modules/factcheck.py`, `crosssource.py` (Lớp 3, 4) | Khung + mô tả việc cần làm (Tuần 3–4) |
 | Frontend React (Vite + Tailwind) | Chạy được với mock và chế độ thật (Lớp 1 + 2) |
 
@@ -75,6 +75,8 @@ Mỗi link chạy đúng luồng của API (Lớp 1 + Lớp 2 thật) và in: nh
 Lần chạy đầu tải danh sách máy chủ RDAP của IANA và lưu tuổi tên miền vào `backend/data/rdap_cache.json` (30 ngày),
 nên chạy trước danh sách link demo. Không có mạng: thêm `--no-rdap` (hoặc `ENABLE_RDAP=0` trong `.env`).
 Danh sách tên miền: `backend/data/domains.csv` (A/B/D; nhóm D bắt buộc có căn cứ ở cột `basis`, `source_ref`).
+Bảng tổng kết chia riêng các link không tải được theo lý do (10/12): link không tồn tại · trang chặn tải tự động ·
+lỗi tạm thời / tệp PDF · địa chỉ bị từ chối · không phải bài viết (ảnh, video...).
 
 ## Lớp 2: huấn luyện mô hình cách trình bày (Tuần 2)
 
@@ -147,6 +149,7 @@ python -m backend.modules.language --file backend\data\l2_cau_thu.txt   # 6 câu
 | 06/12 | Sapo cho Lớp 2: thẻ sapo trên trang → og/meta description (≥ 10 từ, khác tiêu đề, ≥ 20% cặp âm tiết có trong tiêu đề + thân bài) → đoạn mở đầu; bỏ tiền tố "TTO - ", "(Dân trí) - " | trafilatura đã đọc og:description nhưng không đưa sapo trên trang vào thân bài; trang lạ có thể chỉ có khẩu hiệu chung cả site; tiền tố tòa soạn không phải cách viết |
 | 07/12 | Điểm gốc nhóm A từ 75 lên 90 (báo nhóm A đủ tác giả + ngày đăng = 100) | Thang hiển thị /100 mà Lớp 1 tối đa 85 dễ hiểu nhầm là "thiếu 15 điểm"; điểm Lớp 1 đo số tiêu chí nguồn đạt được, phần chưa kiểm chứng nội dung đã có trần 0,69. Tác động phụ cần xem lại khi làm Lớp 4: chỉ có L1 + L2 thì bài nhóm A bị Lớp 2 cảnh báo (30) vẫn ra 69 (trước 61); với L4 ở 0,5 và L2 = 70, bài nhóm A lên 74 (CAO). Khoảng cách A–B (30) rộng hơn B–chưa phân loại (10) là có chủ ý: trang tổng hợp không phải cơ quan báo chí |
 | 07/12 | Vá sau lần chạy thật 26 link: bị chuyển sang trang `/404` tính là bài không tồn tại; thẻ sapo phải liên quan tới bài (≥ 12% cặp âm tiết có trong tiêu đề + thân bài); tác giả chỉ giữ tên người; Lớp 2 không chấm văn bản không phải tiếng Việt có dấu; bỏ tiền tố tòa soạn có dấu chấm ("VOV.VN - "). Lao Động chặn tải tự động bằng cookie JavaScript: không lách, ghi là giới hạn | Chạy thật: link bịa VnExpress được 85 điểm nguồn; VTC lấy hộp quảng cáo làm sapo; 20/21 trang được +5 tác giả vì tên báo bị tính là tác giả; trang rao bán tên miền tiếng Anh được Lớp 2 chấm 93 |
+| 10/12 | Lỗi tải trang chia 5 loại (`FetchError.kind`: dead, blocked, unavailable, unsafe, not_article). **Link không tồn tại** (HTTP 404/410, bị chuyển về trang chủ hoặc trang 404, tên miền không phân giải được trong khi tên miền kiểm tra vẫn phân giải được) → Lớp 1 = 10 điểm + khóa nguồn `dead_link` (mức THẤP), câu giải thích nói rõ link có thể bị bịa (vd do AI), bài đã bị gỡ hoặc gõ sai. **Trang chặn tải tự động** (HTTP 401/403/429/451, trang chờ chống bot, trang chỉ chạy JavaScript) và **lỗi tạm thời** → không chấm, mời người dùng tự mở link rồi dán tiêu đề + sapo: Lớp 1 chấm theo tên miền (không xét tác giả, ngày đăng), Lớp 2 chấm phần dán, kết quả ghi "nội dung do người dùng dán". Link không tồn tại KHÔNG nhận nội dung dán. Giao diện thêm nút Xóa cho ô link và ô văn bản. Văn bản gửi kèm URL chỉ vào phân tích qua đường dán (không gán thẳng `ctx.text`); dán 1 dòng dài thì tiêu đề chỉ lấy câu đầu (≤ 40 từ); link ảnh/video là `not_article` (không mời dán), tệp PDF vẫn mời dán | Demo 09/12: link bịa chỉ ra "Chưa đủ bằng chứng" (xám), không cảnh báo được link do AI bịa; laodong.vn (cookie JavaScript chống bot) không chấm được lớp nào. Không lách cơ chế chặn của báo. Không nhận nội dung dán cho link không tồn tại vì người dùng có thể dán nhầm tin nhắn chuyển tiếp thay cho bài, mở lại đúng lỗ hổng link bịa. Mất mạng không bị tính là link bịa (kiểm tra thêm tên miền đối chứng). Giới hạn: với trang chặn tải, hệ thống không tự phân biệt link thật với link bịa mà dựa vào người dùng mở link |
 
 ## Dữ liệu không đưa lên GitHub
 

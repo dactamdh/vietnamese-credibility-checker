@@ -17,6 +17,9 @@ from .schemas import AnalyzeRequest, LayerStatus
 SAPO_VI = {"the_sapo": "thẻ sapo", "mo_ta_meta": "mô tả meta", "doan_dau": "đoạn đầu bài", None: "không có"}
 GROUP_VI = {"A": "nhóm A", "B": "nhóm B", "D": "nhóm D", "unknown": "chưa phân loại", None: "?"}
 LEVEL_VI = {"HIGH": "Cao", "MEDIUM": "Trung bình", "LOW": "Thấp", "INSUFFICIENT_EVIDENCE": "Chưa đủ bằng chứng"}
+# Kết quả tải trang (10/12, modules/source.py): để đếm riêng link không tồn tại với trang chặn tải tự động
+FETCH_VI = {"dead": "link không tồn tại", "blocked": "trang chặn tải tự động", "unavailable": "lỗi tạm thời / tệp PDF",
+            "unsafe": "địa chỉ bị từ chối", "not_article": "không phải bài viết (ảnh, video...)"}
 
 
 def _cut(s: str | None, n: int = 120) -> str:
@@ -54,6 +57,8 @@ def check(urls: list[str], say=print) -> Counter:
         loaded = bool(m and (m.title or m.word_count))
         times.append(r.timing_ms.fetch_ms)
         st["tai_duoc" if loaded else "khong_tai"] += 1
+        if l1.fetch_status in FETCH_VI:
+            st[f"trang_{l1.fetch_status}"] += 1
         st[f"nhom_{l1.domain_group or '?'}"] += 1
         if l1.source_lock_reason:
             st["khoa_nguon"] += 1
@@ -79,6 +84,8 @@ def check(urls: list[str], say=print) -> Counter:
     ok = st["tai_duoc"]
     say(f"\n==== Tổng kết {n} link ====")
     say(f"Tải được trang: {ok}/{n} · không tải được: {st['khong_tai']} · bị từ chối ở đầu vào: {st['tu_choi']}")
+    if st["khong_tai"]:
+        say("Không tải được, chia theo lý do: " + " · ".join(f"{v} {st['trang_' + k]}" for k, v in FETCH_VI.items()))
     if ok:
         say("Nguồn sapo: " + " · ".join(f"{SAPO_VI[k]} {st['sapo_' + str(k)]}" for k in SAPO_VI))
         say(f"Có tác giả: {st['co_tac_gia']}/{ok} · có ngày đăng: {st['co_ngay']}/{ok}")
