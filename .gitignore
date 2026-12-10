@@ -25,3 +25,4 @@ frontend/dist/
 backend/data/rdap_cache.json
 backend/data/rdap_dns.json
 backend/data/ketqua_url*.txt
+backend/data/goiy_tenmien*.csv

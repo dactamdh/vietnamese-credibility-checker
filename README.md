@@ -78,6 +78,17 @@ Danh sách tên miền: `backend/data/domains.csv` (A/B/D; nhóm D bắt buộc 
 Bảng tổng kết chia riêng các link không tải được theo lý do (10/12): link không tồn tại · trang chặn tải tự động ·
 lỗi tạm thời / tệp PDF · địa chỉ bị từ chối · không phải bài viết (ảnh, video...).
 
+Bổ sung `domains.csv` (10/12): gợi ý nhóm từ dòng giấy phép ở chân trang chủ, ghi ra bản nháp để người duyệt.
+```powershell
+python -m backend.domain_license --from-results backend\data\ketqua_url.txt --save backend\data\goiy_tenmien.csv
+python -m backend.domain_license cafef.vn kenh14.vn
+```
+Gợi ý: A = giấy phép báo điện tử / báo chí; A? = tạp chí điện tử (nhóm chốt A hay B); B = giấy phép trang thông tin
+điện tử tổng hợp; MXH = giấy phép mạng xã hội (diễn đàn, cộng đồng: để chưa phân loại); ? = không thấy giấy phép
+hoặc chỉ có số giấy phép mà không rõ loại; bỏ qua = IP / tên miền giả dạng (không tải, không vào bản nháp). Script KHÔNG ghi vào `domains.csv`: mở từng trang chủ đối chiếu, điền
+`name`, `basis`, `source_ref` (số giấy phép + ngày xem) rồi mới chép 6 cột đầu sang. Nhóm D chỉ thêm khi có cảnh báo
+của tingia.gov.vn hoặc cơ quan công an (ghi link vào `source_ref`).
+
 ## Lớp 2: huấn luyện mô hình cách trình bày (Tuần 2)
 
 ```powershell

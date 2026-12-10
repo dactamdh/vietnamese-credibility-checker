@@ -231,9 +231,10 @@ def _explain(layers: Layers, level: TrustLevel, override: bool, unverified: bool
         # tác giả, ngày đăng, tuổi lâu năm cũng có thể chạm 0,70 theo rubric Lớp 1).
         elif (src.status == LayerStatus.scored and src.domain_group == "A"
                 and lang.status == LayerStatus.scored and l2_band(lang.score) != "canh_bao"):
-            parts.append("Nguồn tin có thẩm quyền và cách trình bày trung tính, nhưng hệ thống **chưa tìm thấy nguồn báo chí "
-                         "độc lập thứ 2 hoặc dữ liệu kiểm chứng** để đối chiếu nội dung này, nên mức đánh giá **không vượt "
-                         "quá TRUNG BÌNH**.")
+            # 10/12: in đậm cả tín hiệu tốt (nguồn, cách trình bày), không chỉ phần hạn chế
+            parts.append("**Nguồn tin có thẩm quyền** và **cách trình bày trung tính**, nhưng hệ thống chưa tìm thấy nguồn "
+                         "báo chí độc lập thứ 2 hoặc dữ liệu kiểm chứng để đối chiếu nội dung này, nên mức đánh giá "
+                         "**không vượt quá TRUNG BÌNH**.")
         else:
             parts.append("Hệ thống **chưa tìm thấy dữ liệu kiểm chứng hoặc nguồn báo chí độc lập** để đối chiếu nội dung "
                          "này, nên mức đánh giá **không vượt quá TRUNG BÌNH**.")
@@ -246,11 +247,11 @@ def _explain(layers: Layers, level: TrustLevel, override: bool, unverified: bool
             # phải giải thích rõ vì sao tin có báo xác nhận vẫn chỉ ở mức này.
             # Sửa 05/12: không gọi là "giật tít" (mô hình mặc định không thấy IN HOA/emoji). Nói theo tên lớp để câu này
             # đúng cả khi mô hình chỉ dùng từ ngữ lẫn khi bật --with-style; chi tiết nằm trên thẻ Lớp 2.
-            return (f"Có {cs.supporting_sources_count} nguồn báo chí độc lập đưa tin về nội dung tương tự, nhưng Lớp 2 "
+            return (f"**Có {cs.supporting_sources_count} nguồn báo chí độc lập đưa tin về nội dung tương tự**, nhưng Lớp 2 "
                     "(Cách trình bày) chấm bài này ở mức **có nhiều nét giống các bài đăng bị gắn nhãn không đáng tin** nên "
                     "mức đánh giá bị kéo xuống. **Hãy đọc tin từ các nguồn báo được liệt kê ở phần Đối chiếu chéo.**")
         if corroborated:
-            parts.append(f"Có {cs.supporting_sources_count} nguồn báo chí độc lập đưa tin tương đồng trong 48 giờ qua.")
+            parts.append(f"**Có {cs.supporting_sources_count} nguồn báo chí độc lập đưa tin tương đồng** trong 48 giờ qua.")
         parts.append({TrustLevel.HIGH: "Các tín hiệu về nguồn, cách trình bày và đối chiếu **nhìn chung nhất quán**.",
                       TrustLevel.MEDIUM: "Các tín hiệu **chưa nhất quán**; **nên đọc kỹ phần chi tiết từng lớp.**",
                       TrustLevel.LOW: "**Nhiều tín hiệu cho thấy nội dung đáng ngờ**; **nên kiểm tra thêm từ nguồn chính "
