@@ -43,7 +43,7 @@ def page(sapo_html=f'<p class="description">{SAPO}</p>', head="", author='<div c
     ("http://203.0.113.5/tin", None, {"ip"}, set()),
     ("https://thanhnienviet.vn/", None, set(), {"brand_contained"}),
     ("https://dantri.vn/", None, set(), {"other_suffix"}),            # .vn / .com.vn: báo hay giữ cả hai
-    ("https://kenh14.vn/", None, set(), set()),
+    ("https://kenh14.vn/", "B", set(), set()),
     ("https://abc.xyz/", None, set(), {"cheap_tld"}),
 ])
 def test_domain_groups_and_lookalikes(url, group, strong, weak):
